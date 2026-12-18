@@ -1,6 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Theme.RebuttalClient" parent="Theme.RebuttalClient.Bubblegum" />
-    <style name="Theme.RebuttalClient.Bubblegum" parent="Theme.Material3.Light.NoActionBar">
+    <style name="Theme.Rebuttal" parent="Theme.Rebuttal.Bubblegum" />
+    <style name="Theme.Rebuttal.Bubblegum" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:colorBackground">#E0FFFF</item>
         <item name="colorSurface">#E0FFFF</item>
         <item name="colorSurfaceContainer">#E6E6FA</item>
@@ -16,7 +16,7 @@
         <item name="android:fontFamily">cursive</item>
         <item name="fontFamily">cursive</item>
     </style>
-    <style name="Theme.RebuttalClient.BubblegumDark" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.Rebuttal.BubblegumDark" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:colorBackground">#16121E</item>
         <item name="colorSurface">#16121E</item>
         <item name="colorSurfaceContainer">#241A2E</item>
@@ -32,7 +32,7 @@
         <item name="android:fontFamily">cursive</item>
         <item name="fontFamily">cursive</item>
     </style>
-    <style name="Theme.RebuttalClient.Accounting" parent="Theme.Material3.Light.NoActionBar">
+    <style name="Theme.Rebuttal.Accounting" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:colorBackground">#FFFFFF</item>
         <item name="colorSurface">#FFFFFF</item>
         <item name="colorSurfaceContainer">#F5F1E6</item>
@@ -48,7 +48,7 @@
         <item name="android:fontFamily">sans-serif</item>
         <item name="fontFamily">sans-serif</item>
     </style>
-    <style name="Theme.RebuttalClient.AccountingDark" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.Rebuttal.AccountingDark" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:colorBackground">#181411</item>
         <item name="colorSurface">#181411</item>
         <item name="colorSurfaceContainer">#241E19</item>
@@ -68,7 +68,7 @@
         <item name="cornerFamily">rounded</item>
         <item name="cornerSize">0dp</item>
     </style>
-    <style name="Theme.RebuttalClient.AspiringWebDev" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.Rebuttal.AspiringWebDev" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:colorBackground">#000000</item>
         <item name="colorSurface">#000000</item>
         <item name="colorSurfaceContainer">#060910</item>
@@ -92,7 +92,7 @@
         <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.Rebuttal.Sharp</item>
         <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.Rebuttal.Sharp</item>
     </style>
-    <style name="Theme.RebuttalClient.AspiringWebDevLight" parent="Theme.Material3.Light.NoActionBar">
+    <style name="Theme.Rebuttal.AspiringWebDevLight" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:colorBackground">#FFFFFF</item>
         <item name="colorSurface">#FFFFFF</item>
         <item name="colorSurfaceContainer">#F0F4F8</item>

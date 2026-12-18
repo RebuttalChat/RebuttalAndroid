@@ -21,6 +21,9 @@ import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
 import uk.co.rebuttalchat.java.protocol.V1SharedServerConfig;
 import uk.co.rebuttalchat.java.protocol.V1SharedUser;
 
+/**
+ * In memory state of a profile + connection
+ */
 public final class SessionState {
     /* Holds our user after login */
     public UserId myUserId;

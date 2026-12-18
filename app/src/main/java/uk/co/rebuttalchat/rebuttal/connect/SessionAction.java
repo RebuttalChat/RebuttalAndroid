@@ -1,5 +1,6 @@
 package uk.co.rebuttalchat.rebuttal.connect;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
@@ -23,19 +24,19 @@ public sealed interface SessionAction {
         return false;
     }
 
-    record Connect(ProfileId profileId) implements SessionAction {}
-    record Login(ProfileId profileId, String email, String password) implements SessionAction {}
-    record Signup(ProfileId profileId, String userName, String email, String password, @Nullable String inviteCode) implements SessionAction {}
-    record SubmitTwoFactor(ProfileId profileId, String code) implements SessionAction {}
-    record Logout(ProfileId profileId) implements SessionAction {}
-    record DeleteProfile(ProfileId profileId) implements SessionAction {}
+    record Connect(@NonNull ProfileId profileId) implements SessionAction {}
+    record Login(@NonNull ProfileId profileId, @NonNull String email, @NonNull String password) implements SessionAction {}
+    record Signup(@NonNull ProfileId profileId, @NonNull String userName, @NonNull String email, @NonNull String password, @Nullable String inviteCode) implements SessionAction {}
+    record SubmitTwoFactor(@NonNull ProfileId profileId, @NonNull String code) implements SessionAction {}
+    record Logout(@NonNull ProfileId profileId) implements SessionAction {}
+    record DeleteProfile(@NonNull ProfileId profileId) implements SessionAction {}
 
     record SendMessage(
-            ProfileId profileId,
-            RoomId roomId,
-            String text,
+            @NonNull ProfileId profileId,
+            @NonNull RoomId roomId,
+            @NonNull String text,
             @Nullable String linkUrl,
-            List<UserId> mentionedUserIds,
+            @NonNull List<UserId> mentionedUserIds,
             @Nullable String attachmentFileName,
             @Nullable String attachmentBase64
     ) implements SessionAction {
@@ -45,119 +46,118 @@ public sealed interface SessionAction {
         }
     }
 
-    record EditMessage(ProfileId profileId, V1SharedMessageUpdate update) implements SessionAction {
+    record EditMessage(@NonNull ProfileId profileId, @NonNull V1SharedMessageUpdate update) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record DeleteMessage(ProfileId profileId, RoomId roomId, int messageIdx) implements SessionAction {
+    record DeleteMessage(@NonNull ProfileId profileId, @NonNull RoomId roomId, int messageIdx) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record FetchMessageHistory(ProfileId profileId, RoomId roomId, @Nullable Integer segment) implements SessionAction {}
+    record FetchMessageHistory(@NonNull ProfileId profileId, @NonNull RoomId roomId, @Nullable Integer segment) implements SessionAction {}
 
-    record CreateRoom(ProfileId profileId, V1SharedRoomType type, String name, int position) implements SessionAction {
+    record CreateRoom(@NonNull ProfileId profileId, @NonNull V1SharedRoomType type, @NonNull String name, int position) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record RenameRoom(ProfileId profileId, RoomId roomId, String newName) implements SessionAction {
+    record RenameRoom(@NonNull ProfileId profileId, @NonNull RoomId roomId, @NonNull String newName) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record DeleteRoom(ProfileId profileId, RoomId roomId) implements SessionAction {
+    record DeleteRoom(@NonNull ProfileId profileId, @NonNull RoomId roomId) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record RenameUser(ProfileId profileId, UserId userId, String newName) implements SessionAction {
+    record RenameUser(@NonNull ProfileId profileId, @NonNull UserId userId, @NonNull String newName) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record DeleteUser(ProfileId profileId, UserId userId, boolean withVengeance) implements SessionAction {
+    record DeleteUser(@NonNull ProfileId profileId, @NonNull UserId userId, boolean withVengeance) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SetServerMute(ProfileId profileId, UserId userId, boolean muted) implements SessionAction {
+    record SetServerMute(@NonNull ProfileId profileId, @NonNull UserId userId, boolean muted) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record CreateGroup(ProfileId profileId, String groupName) implements SessionAction {
+    record CreateGroup(@NonNull ProfileId profileId, @NonNull String groupName) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record UpdateGroupPermissions(ProfileId profileId, String groupName, List<V1SharedGroupChange> changes) implements SessionAction {
+    record UpdateGroupPermissions(@NonNull ProfileId profileId, @NonNull String groupName, @NonNull List<V1SharedGroupChange> changes) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record DeleteGroup(ProfileId profileId, String groupName) implements SessionAction {
+    record DeleteGroup(@NonNull ProfileId profileId, @NonNull String groupName) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SetUserGroup(ProfileId profileId, UserId userId, String groupName) implements SessionAction {
+    record SetUserGroup(@NonNull ProfileId profileId, @NonNull UserId userId, @NonNull String groupName) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record CreateInvite(ProfileId profileId, String groupName) implements SessionAction {
+    record CreateInvite(@NonNull ProfileId profileId, @NonNull String groupName) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    // --- Server & Profile Settings (Offline-Queueable) ---
-    record SetAvatar(ProfileId profileId, @Nullable String uploadPath) implements SessionAction {
+    record SetAvatar(@NonNull ProfileId profileId, @Nullable String uploadPath) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SetServerImage(ProfileId profileId, @Nullable String uploadPath) implements SessionAction {
+    record SetServerImage(@NonNull ProfileId profileId, @Nullable String uploadPath) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SetServerName(ProfileId profileId, String name) implements SessionAction {
+    record SetServerName(@NonNull ProfileId profileId, @NonNull String name) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SetServerMotd(ProfileId profileId, String motd) implements SessionAction {
+    record SetServerMotd(@NonNull ProfileId profileId, @NonNull String motd) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SetGravatarFallback(ProfileId profileId, String fallback) implements SessionAction {
+    record SetGravatarFallback(@NonNull ProfileId profileId, @NonNull String fallback) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SetInfiniteSignup(ProfileId profileId, @Nullable String defaultGroupName) implements SessionAction {
+    record SetInfiniteSignup(@NonNull ProfileId profileId, @Nullable String defaultGroupName) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SetExternalAddress(ProfileId profileId, @Nullable String domain, @Nullable Integer port) implements SessionAction {
+    record SetExternalAddress(@NonNull ProfileId profileId, @Nullable String domain, @Nullable Integer port) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SetPluginEnabled(ProfileId profileId, String pluginName, boolean enabled) implements SessionAction {
+    record SetPluginEnabled(@NonNull ProfileId profileId, @NonNull String pluginName, boolean enabled) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SetStorageBackend(ProfileId profileId, String storage) implements SessionAction {
+    record SetStorageBackend(@NonNull ProfileId profileId, @NonNull String storage) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record BeginTwoFactorSetup(ProfileId profileId) implements SessionAction {}
-    record ConfirmTwoFactorSetup(ProfileId profileId, String code) implements SessionAction {}
-    record DisableTwoFactor(ProfileId profileId, String password, String code) implements SessionAction {}
-    record RevokeDevice(ProfileId profileId, ConnId connId) implements SessionAction {}
-    record ChangePassword(ProfileId profileId, String oldPassword, String newPassword, @Nullable String twoFactorCode) implements SessionAction {}
-    record DeleteAccount(ProfileId profileId, String password, @Nullable String twoFactorCode) implements SessionAction {}
+    record BeginTwoFactorSetup(@NonNull ProfileId profileId) implements SessionAction {}
+    record ConfirmTwoFactorSetup(@NonNull ProfileId profileId, @NonNull String code) implements SessionAction {}
+    record DisableTwoFactor(@NonNull ProfileId profileId, @NonNull String password, @NonNull String code) implements SessionAction {}
+    record RevokeDevice(@NonNull ProfileId profileId, @NonNull ConnId connId) implements SessionAction {}
+    record ChangePassword(@NonNull ProfileId profileId, @NonNull String oldPassword, @NonNull String newPassword, @Nullable String twoFactorCode) implements SessionAction {}
+    record DeleteAccount(@NonNull ProfileId profileId, @NonNull String password, @Nullable String twoFactorCode) implements SessionAction {}
 
-    record UploadFile(ProfileId profileId, String fileName, String base64Data) implements SessionAction {
+    record UploadFile(@NonNull ProfileId profileId, @NonNull String fileName, @NonNull String base64Data) implements SessionAction {
         @Override
         public boolean isQueueableOffline() {
             return true;
         }
     }
 
-    record ListUploads(ProfileId profileId, @Nullable UserId targetUserId) implements SessionAction {}
-    record DeleteUpload(ProfileId profileId, String path, @Nullable UserId targetUserId) implements SessionAction {
+    record ListUploads(@NonNull ProfileId profileId, @Nullable UserId targetUserId) implements SessionAction {}
+    record DeleteUpload(@NonNull ProfileId profileId, @NonNull String path, @Nullable UserId targetUserId) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record TriggerContextOption(ProfileId profileId, V1SharedContextType context, String option, String targetValue) implements SessionAction {
+    record TriggerContextOption(@NonNull ProfileId profileId, @NonNull V1SharedContextType context, @NonNull String option, @NonNull String targetValue) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record SubmitWindowInput(ProfileId profileId, String windowId, String inputId, String value, Map<String, String> allInputs) implements SessionAction {}
+    record SubmitWindowInput(@NonNull ProfileId profileId, @NonNull String windowId, @NonNull String inputId, @NonNull String value, @NonNull Map<String, String> allInputs) implements SessionAction {}
 }

@@ -3,13 +3,13 @@ plugins {
 }
 
 android {
-    namespace = "uk.co.rebuttalchat.rebuttal.java"
+    namespace = "uk.co.rebuttalchat.rebuttal"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "uk.co.rebuttalchat.rebuttal.five"
+        applicationId = "uk.co.rebuttalchat.rebuttal"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
@@ -34,6 +34,9 @@ android {
         getByName("main") {
             java.directories.add("../protocol")
         }
+    }
+    buildFeatures {
+        viewBinding = true
     }
 }
 

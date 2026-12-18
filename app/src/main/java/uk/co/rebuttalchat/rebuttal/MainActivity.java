@@ -1,4 +1,4 @@
-package uk.co.rebuttalchat.rebuttal.java;
+package uk.co.rebuttalchat.rebuttal;
 
 import android.os.Bundle;
 
@@ -7,6 +7,8 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+
+import uk.co.rebuttalchat.rebuttal.java.R;
 
 public class MainActivity extends AppCompatActivity {
 

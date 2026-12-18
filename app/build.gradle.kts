@@ -36,6 +36,14 @@ dependencies {
     implementation(libs.activity.ktx)
     implementation(libs.appcompat)
     implementation(libs.constraintlayout)
+    implementation(libs.androidx.drawerlayout)
+    implementation(libs.okhttp)
+    implementation(libs.glide)
+    implementation(libs.stream.webrtc.android)
+    implementation(libs.segmentation.selfie)
+    implementation(libs.zxing.android.embedded)
+
+
     implementation(libs.material)
     testImplementation(libs.junit)
     androidTestImplementation(libs.espresso.core)

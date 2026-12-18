@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "uk.co.rebuttalchat.rebuttal.five"
+    namespace = "uk.co.rebuttalchat.rebuttal.java"
     compileSdk {
         version = release(37)
     }

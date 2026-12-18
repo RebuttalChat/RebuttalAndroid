@@ -1,4 +1,4 @@
-package uk.co.rebuttalchat.rebuttal.five;
+package uk.co.rebuttalchat.rebuttal.java;
 
 import android.os.Bundle;
 

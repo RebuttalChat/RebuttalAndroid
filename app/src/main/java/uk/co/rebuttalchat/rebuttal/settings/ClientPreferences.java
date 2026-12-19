@@ -5,11 +5,14 @@ import android.content.SharedPreferences;
 
 
 public final class ClientPreferences {
+    private static final String KEY_ONBOARDING_COMPLETE = "onboarding_complete";
     private static final String PREFS = "rebuttal_settings";
     private static final String KEY_CHAT_BUBBLES_ENABLED = "chat_bubbles_enabled";
     private static final String KEY_THEME_FAMILY = "selected_theme_family";
     private static final String KEY_NIGHT_PREF = "selected_night_pref";
     private static final String KEY_CHAT_LAYOUT = "chat_layout_mode";
+    private static final String KEY_BACKGROUND_SERVICE_ENABLED = "background_service_enabled";
+
     private final SharedPreferences prefs;
 
     public ThemeFamily getThemeFamily() {
@@ -62,4 +65,15 @@ public final class ClientPreferences {
     public ClientPreferences(Context context) {
         this.prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
+
+    public boolean isBackgroundServiceEnabled() {
+        return prefs.getBoolean(KEY_BACKGROUND_SERVICE_ENABLED, true);
+    }
+
+    public void setBackgroundServiceEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_BACKGROUND_SERVICE_ENABLED, enabled).apply();
+    }
+    public boolean isOnboardingComplete() { return prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false); }
+    public void setOnboardingComplete(boolean v) { prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, v).apply(); }
+
 }

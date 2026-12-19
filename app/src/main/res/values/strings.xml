@@ -11,4 +11,44 @@
         <item quantity="one">%d participant</item>
         <item quantity="other">%d participants</item>
     </plurals>
+
+    <string name="onboard_notifications_header">Notifications</string>
+    <string name="onboard_notifications">Used to alert you to new messages, mentions, and channel changes while the app is in the background.</string>
+    <string name="onboard_sync_service_header">Background Connection Service (Essential)</string>
+    <string name="onboard_sync_service">Keeps your server sockets alive when you switch apps. Android requires a persistent status notification for this service, but you can hide its notification channel anytime without affecting message alerts.\n\nDisabling this will only run the Service while in App and prevents notifications from appearing.</string>
+    <string name="onboard_back">Back</string>
+    <string name="onboard_next">Next</string>
+    <string name="onboard_get_started">Get Started</string>
+    <string name="onboard_enable_notifications">Enable Notifications</string>
+    <string name="onboard_notifications_enabled">Notifications Enabled</string>
+    <string name="onboard_bg_service_toggle">Keep connected in background</string>
+    <string name="onboard_bg_service_toggle_desc">When off, connections stay active while using the app and for 30 seconds after switching away.</string>
+    <string name="settings_bg_service_title">Background Connection Service</string>
+    <string name="settings_bg_service_summary">Keep server connections alive when the app is closed or in the background</string>
+    <string name="onboarding_next">Next</string>
+    <string name="bubble_open_in_app">Open in Rebuttal</string>
+    <string name="onboard_bubbles_header">Chat Bubbles</string>
+    <string name="onboard_bubbles">Float active conversations over other apps so you can reply without switching away.</string>
+    <string name="onboard_bubbles_toggle">Enable chat bubbles</string>
+    <string name="onboard_bubbles_open_settings">Allow in Android Settings</string>
+    <string name="onboard_bubbles_allowed">Bubbles Enabled</string>
+    <string name="onboarding_step_indicator">Step %1$d of %2$d</string>
+    <string name="onboard_welcome_2">An Android chat client.</string>
+    <string name="onboard_welcome">Welcome to Rebuttal</string>
+    <string name="onboard_choose_your_theme">Choose Your Theme</string>
+    <string name="onboard_theme">Pick a theme. You can change this anytime later in Client Settings.</string>
+    <string name="onboard_appearance_mode">Appearance Mode</string>
+    <string name="onboard_sync_header"><![CDATA[Permissions & Background Sync]]></string>
+    <string name="onboard_service_notification_header">Hide Service Notification</string>
+    <string name="onboard_blurb">A one stop communication platform away from the mainstream giants. A place for the little communities in life\n\nWe\'re a self hosted, fully open source solution written from the ground up\n\nThis is the culmination of many different iterations of passion projects and we therefore do not accept donations.\n\nIf you want to contribute or host your own server, why not visit our GitHub Org?\n\nLet\'s pick your theme and sort out permissions.</string>
+    <string name="bubblegum_desc">A light hearted theme for those with a weak disposition</string>
+    <string name="accounting_desc">A straightforward theme for those with no joy left in their lives</string>
+    <string name="aspiringwebdev_desc">A theme as dark as your prospects of releasing a hit new Web App and become an overnight billionaire</string>
+    <string name="microphone">Microphone</string>
+    <string name="microphone_reason">Allow microphone access so others can hear you when you join a voice room.</string>
+    <string name="camera">Camera</string>
+    <string name="camera_reason">Allow camera access to share your webcam in voice rooms, take photos in chat and scan QR invite codes.</string>
+    <string name="draw_over">Voice Chat Overlay</string>
+    <string name="draw_over_reason">Allow drawing over other apps so active voice calls pop out into a draggable mini-window when you navigate away.</string>
+
 </resources>

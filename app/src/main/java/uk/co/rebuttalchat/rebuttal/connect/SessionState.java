@@ -6,7 +6,6 @@ import androidx.annotation.NonNull;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,6 +46,7 @@ public final class SessionState {
     public boolean twoFactorEnabled = false;
     /* Cached entire server config, if permitted */
     public V1SharedServerConfig serverConfig;
+    public RoomId viewingRoomId;
 
     public void setRooms(@NonNull List<V1SharedRoom> inRooms) {
         List<V1SharedRoom> sorted = new ArrayList<>(inRooms);
@@ -57,10 +57,14 @@ public final class SessionState {
     public void setUsers(@NonNull List<V1SharedUser> inUsers) {
         List<V1SharedUser> visible = new ArrayList<>();
         for (V1SharedUser u : inUsers) {
-            if (!u.hidden()) visible.add(u);
+            if (!u.hidden()) {
+                visible.add(u);
+            }
         }
         visible.sort((a, b) -> {
-            if (a.status() != b.status()) return a.status() ? -1 : 1;
+            if (a.status() != b.status()) {
+                return a.status() ? -1 : 1;
+            }
             return a.name().compareToIgnoreCase(b.name());
         });
         this.users = Collections.unmodifiableList(visible);
@@ -76,14 +80,18 @@ public final class SessionState {
 
     public V1SharedRoom findRoom(@NonNull RoomId roomId) {
         for (V1SharedRoom r : rooms) {
-            if (r.id().equals(roomId)) return r;
+            if (r.id().equals(roomId)) {
+                return r;
+            }
         }
         return null;
     }
 
     public V1SharedUser findUser(@NonNull UserId userId) {
         for (V1SharedUser u : users) {
-            if (u.id().equals(userId)) return u;
+            if (u.id().equals(userId)) {
+                return u;
+            }
         }
         return null;
     }

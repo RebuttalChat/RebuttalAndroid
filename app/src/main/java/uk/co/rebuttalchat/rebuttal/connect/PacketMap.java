@@ -18,10 +18,7 @@ final class PacketMap {
     @Nullable
     static V1CtsPacket toCtsPacket(@NotNull SessionAction action) {
         if (action instanceof SessionAction.SendMessage m) {
-            List<UserId> tags = new ArrayList<>();
-            if (m.mentionedUserIds() != null) {
-                tags.addAll(m.mentionedUserIds());
-            }
+            List<UserId> tags = new ArrayList<>(m.mentionedUserIds());
             V1SharedMessageEphemeral eph = V1SharedMessageEphemeral.builder(m.linkUrl(), m.text(), tags).build();
             return V1CtsMessage.builder(m.attachmentFileName(), m.attachmentBase64(), m.roomId(), eph).build();
         }
@@ -33,7 +30,9 @@ final class PacketMap {
         }
         if (action instanceof SessionAction.FetchMessageHistory f) {
             V1CtsGetMessages.Builder b = V1CtsGetMessages.builder(f.roomId());
-            if (f.segment() != null) b.segment(f.segment());
+            if (f.segment() != null) {
+                b.segment(f.segment());
+            }
             return b.build();
         }
         if (action instanceof SessionAction.CreateRoom cr) {
@@ -110,12 +109,16 @@ final class PacketMap {
         }
         if (action instanceof SessionAction.ChangePassword cp) {
             V1CtsChangePassword.Builder b = V1CtsChangePassword.builder(cp.oldPassword(), cp.newPassword());
-            if (cp.twoFactorCode() != null) b.code(cp.twoFactorCode());
+            if (cp.twoFactorCode() != null) {
+                b.code(cp.twoFactorCode());
+            }
             return b.build();
         }
         if (action instanceof SessionAction.DeleteAccount da) {
             V1CtsDeleteAccount.Builder b = V1CtsDeleteAccount.builder(da.password());
-            if (da.twoFactorCode() != null) b.code(da.twoFactorCode());
+            if (da.twoFactorCode() != null) {
+                b.code(da.twoFactorCode());
+            }
             return b.build();
         }
         if (action instanceof SessionAction.UploadFile uf) {
@@ -123,12 +126,16 @@ final class PacketMap {
         }
         if (action instanceof SessionAction.ListUploads lu) {
             V1CtsListUploads.Builder b = V1CtsListUploads.builder();
-            if (lu.targetUserId() != null) b.userId(lu.targetUserId());
+            if (lu.targetUserId() != null) {
+                b.userId(lu.targetUserId());
+            }
             return b.build();
         }
         if (action instanceof SessionAction.DeleteUpload du) {
             V1CtsDeleteUpload.Builder b = V1CtsDeleteUpload.builder(du.path());
-            if (du.targetUserId() != null) b.userId(du.targetUserId());
+            if (du.targetUserId() != null) {
+                b.userId(du.targetUserId());
+            }
             return b.build();
         }
         if (action instanceof SessionAction.TriggerContextOption co) {

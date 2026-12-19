@@ -11,6 +11,8 @@ import androidx.core.view.WindowInsetsCompat;
 import uk.co.rebuttalchat.rebuttal.R;
 
 public class BubbleChatActivity extends AppCompatActivity {
+    public static final String EXTRA_PROFILE_ID = "profile_id";
+    public static final String EXTRA_ROOM_ID = "room_id";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

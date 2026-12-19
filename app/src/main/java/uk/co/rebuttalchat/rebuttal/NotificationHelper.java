@@ -1,0 +1,531 @@
+package uk.co.rebuttalchat.rebuttal;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationChannelGroup;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Looper;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.app.Person;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+import androidx.core.content.pm.ShortcutInfoCompat;
+import androidx.core.content.pm.ShortcutManagerCompat;
+import androidx.core.graphics.drawable.IconCompat;
+
+import com.bumptech.glide.Glide;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import uk.co.rebuttalchat.java.protocol.RoomId;
+import uk.co.rebuttalchat.java.protocol.UserId;
+import uk.co.rebuttalchat.rebuttal.activities.BubbleChatActivity;
+import uk.co.rebuttalchat.rebuttal.activities.MainActivity;
+import uk.co.rebuttalchat.rebuttal.connect.Profile;
+import uk.co.rebuttalchat.rebuttal.connect.ProfileCache;
+import uk.co.rebuttalchat.rebuttal.connect.RebuttalConnectionService;
+import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
+
+public final class NotificationHelper {
+    public static final String CHANNEL_VOICE = "rebuttal_voice_started";
+    public static final String CHANNEL_SERVICE = "rebuttal_connection_service";
+    public static final String CHANNEL_ACTIVE_CALL = "rebuttal_active_call_v2";
+    public static final int SERVICE_NOTIF_ID = 1001;
+    public static final int ACTIVE_CALL_NOTIF_ID = 1002;
+
+    public enum RoomNotifMode {
+        LATEST_MESSAGE,
+        COUNT_ONLY
+    }
+
+
+    private NotificationHelper() {
+    }
+
+    public static void ensureBaseChannels(Context context) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        if (nm == null) {
+            return;
+        }
+
+        NotificationChannel voice = new NotificationChannel(
+                CHANNEL_VOICE,
+                "Voice Room Started",
+                NotificationManager.IMPORTANCE_DEFAULT
+        );
+        voice.setDescription("Someone started a voice chat");
+        nm.createNotificationChannel(voice);
+
+        NotificationChannel activeCall = new NotificationChannel(
+                CHANNEL_ACTIVE_CALL,
+                "Active Voice Call",
+                NotificationManager.IMPORTANCE_DEFAULT
+        );
+        activeCall.setDescription("In a Voice Call");
+        activeCall.setSound(null, null);
+        activeCall.enableVibration(false);
+        activeCall.setShowBadge(false);
+        nm.createNotificationChannel(activeCall);
+
+    }
+
+    /* In-call notification. */
+    public static void updateActiveCallNotification(
+            Context ctx,
+            @NonNull Profile profile,
+            @NonNull RoomId roomId,
+            @NonNull String roomName,
+            int participantCount,
+            boolean micEnabled,
+            boolean serverMuted,
+            boolean camEnabled
+    ) {
+        ensureBaseChannels(ctx);
+
+        String serverName = (profile.serverName != null && !profile.serverName.isEmpty())
+                ? profile.serverName
+                : profile.authority;
+        String countLabel = ctx.getResources().getQuantityString(
+                R.plurals.voice_participant_count,
+                participantCount,
+                participantCount
+        );
+
+        String title = (!roomName.isEmpty()) ? roomName : "Voice Call";
+        String body = serverName + " : " + countLabel;
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_ACTIVE_CALL)
+                .setSmallIcon(R.drawable.ic_notification_generic)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setColor(0xFF2E7D32)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setContentIntent(buildOpenRoomPendingIntent(ctx, profile, roomId));
+        /* Attach actions for call */
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        /* Mic */
+        Intent micIntent = new Intent(ctx, RebuttalConnectionService.class)
+                .setAction(RebuttalConnectionService.ACTION_VOICE_TOGGLE_MIC);
+        PendingIntent micPi = PendingIntent.getService(ctx, 2001, micIntent, piFlags);
+        String micLabel = serverMuted
+                ? ctx.getString(R.string.server_muted)
+                : (micEnabled ? ctx.getString(R.string.mute) : ctx.getString(R.string.unmute));
+        int micIcon = (micEnabled && !serverMuted) ? R.drawable.ic_mic_on : R.drawable.ic_mic_off;
+        builder.addAction(micIcon, micLabel, micPi);
+        /* Camera */
+        Intent camIntent = new Intent(ctx, RebuttalConnectionService.class)
+                .setAction(RebuttalConnectionService.ACTION_VOICE_TOGGLE_CAM);
+        PendingIntent camPi = PendingIntent.getService(ctx, 2002, camIntent, piFlags);
+        String camLabel = camEnabled
+                ? ctx.getString(R.string.cam_on)
+                : ctx.getString(R.string.cam_off);
+        int camIcon = camEnabled ? R.drawable.ic_cam_on : R.drawable.ic_cam_off;
+        builder.addAction(camIcon, camLabel, camPi);
+        /* Leave */
+        Intent leaveIntent = new Intent(ctx, RebuttalConnectionService.class)
+                .setAction(RebuttalConnectionService.ACTION_VOICE_LEAVE);
+        PendingIntent leavePi = PendingIntent.getService(ctx, 2003, leaveIntent, piFlags);
+        builder.addAction(R.drawable.ic_leave_call, ctx.getString(R.string.leave), leavePi);
+
+        safeNotify(ctx, ACTIVE_CALL_NOTIF_ID, builder.build());
+    }
+
+    public static void cancelActiveCallNotification(Context ctx) {
+        NotificationManagerCompat.from(ctx).cancel(ACTIVE_CALL_NOTIF_ID);
+    }
+
+    public static String roomChannelId(@NonNull Profile profile, @NonNull RoomId roomId) {
+        return "rebuttal_room_" + profile.profileId + "_" + roomId;
+    }
+
+    public static int roomNotifId(@NonNull Profile profile, @NonNull RoomId roomId) {
+        return (profile.profileId + ":" + roomId).hashCode();
+    }
+
+    public static String ensureRoomChannel(Context context, @NonNull Profile profile, @NonNull RoomId roomId, @NonNull String roomName) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        String channelId = roomChannelId(profile, roomId);
+        if (nm == null) {
+            return channelId;
+        }
+
+        String groupId = "rebuttal_server_" + profile.profileId;
+        String serverName = profile.serverName != null ? profile.serverName : profile.authority;
+        nm.createNotificationChannelGroup(new NotificationChannelGroup(groupId, serverName));
+
+        NotificationChannel channel = new NotificationChannel(
+                channelId,
+                roomName,
+                NotificationManager.IMPORTANCE_HIGH
+        );
+        channel.setGroup(groupId);
+        channel.setDescription("Messages in " + roomName + " (" + serverName + ")");
+        nm.createNotificationChannel(channel);
+        return channelId;
+    }
+
+    public static String roomShortcutId(@NonNull Profile profile, @NonNull RoomId roomId) {
+        return "bubble_" + profile.profileId + "_" + roomId;
+    }
+
+    /**
+     * Send a text message as a bubble-chat notification
+     */
+    private static IconCompat buildBubbleIcon(
+            Context ctx,
+            @NonNull Profile profile,
+            @NonNull RoomId roomId,
+            Bitmap avatarBitmap
+    ) {
+        try {
+            Bitmap source = avatarBitmap;
+            if (source == null) {
+                Drawable d =
+                        ContextCompat.getDrawable(ctx, R.drawable.ic_notification_generic);
+                if (d != null) {
+                    int size = 128;
+                    source = Bitmap.createBitmap(
+                            size, size, Bitmap.Config.ARGB_8888);
+                    Canvas canvas = new Canvas(source);
+                    d.setBounds(0, 0, size, size);
+                    d.draw(canvas);
+                }
+            }
+
+            if (source != null) {
+                int outSize = 144;
+                int inset = 24;
+                Bitmap adaptive = Bitmap.createBitmap(
+                        outSize, outSize, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(adaptive);
+                Rect dest = new Rect(
+                        inset, inset, outSize - inset, outSize - inset);
+                canvas.drawBitmap(source, null, dest, new Paint(Paint.FILTER_BITMAP_FLAG));
+
+                String safeName = "bubble_" + (profile.profileId + "_" + roomId).hashCode() + ".png";
+                File outFile = new File(ctx.getCacheDir(), safeName);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    adaptive.compress(Bitmap.CompressFormat.PNG, 100, fos);
+                }
+
+                Uri contentUri = FileProvider.getUriForFile(
+                        ctx,
+                        ctx.getPackageName() + ".fileprovider",
+                        outFile
+                );
+                return IconCompat.createWithAdaptiveBitmapContentUri(contentUri);
+            }
+        } catch (Exception ignored) {
+        }
+
+        if (avatarBitmap != null) {
+            return IconCompat.createWithAdaptiveBitmap(avatarBitmap);
+        }
+        return IconCompat.createWithResource(ctx, R.drawable.ic_notification_generic);
+    }
+
+
+    public static void notifyRoomUnread(
+            Context ctx,
+            @NonNull Profile profile,
+            @NonNull RoomId roomId,
+            @NonNull String roomName,
+            @NonNull List<UnreadEntry> unreadEntries,
+            RoomNotifMode mode
+    ) {
+        if (unreadEntries.isEmpty()) {
+            return;
+        }
+
+        String channelId = ensureRoomChannel(ctx, profile, roomId, roomName);
+        int notifId = roomNotifId(profile, roomId);
+        PendingIntent pi = buildOpenRoomPendingIntent(ctx, profile, roomId);
+
+        UnreadEntry latest = unreadEntries.get(unreadEntries.size() - 1);
+        int count = unreadEntries.size();
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setAutoCancel(true)
+                .setNumber(count)
+                .setOnlyAlertOnce(false)
+                .setContentIntent(pi);
+
+        Bitmap latestAvatar = loadAvatarBitmap(
+                ctx, profile, latest.userId(), latest.avatarUrlOverride());
+        IconCompat bubbleIcon =
+                buildBubbleIcon(ctx, profile, roomId, latestAvatar);
+        publishRoomShortcut(ctx, profile, roomId, roomName, bubbleIcon);
+
+        Person me = new Person.Builder().setName("You").build();
+        NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(me)
+                .setConversationTitle(roomName);
+
+        if (mode == RoomNotifMode.COUNT_ONLY) {
+            String countText = count == 1 ? "1 new message" : (count + " new messages");
+            style.addMessage(countText, latest.timestampMs(), new Person.Builder().setName(roomName).build());
+            builder.setContentTitle(roomName)
+                    .setContentText(countText)
+                    .setStyle(style);
+        } else {
+            Map<String, Bitmap> avatarCache = new HashMap<>();
+            int start = Math.max(0, count - 6);
+            for (int i = start; i < count; i++) {
+                UnreadEntry e = unreadEntries.get(i);
+                Person.Builder senderBuilder = new Person.Builder().setName(e.senderName());
+                String cacheKey = e.userId() != null
+                        ? e.userId().toString()
+                        : (e.avatarUrlOverride() != null ? "wh:" + e.avatarUrlOverride() : null);
+
+                if (cacheKey != null) {
+                    senderBuilder.setKey(cacheKey);
+                    Bitmap bmp = avatarCache.computeIfAbsent(
+                            cacheKey, k -> loadAvatarBitmap(ctx, profile, e.userId(), e.avatarUrlOverride()));
+                    if (bmp != null) {
+                        senderBuilder.setIcon(IconCompat.createWithBitmap(bmp));
+                    }
+                }
+                style.addMessage(e.content(), e.timestampMs(), senderBuilder.build());
+            }
+
+            builder.setContentTitle(roomName)
+                    .setContentText(latest.senderName() + ": " + latest.content())
+                    .setStyle(style);
+        }
+
+        if (latestAvatar != null) {
+            builder.setLargeIcon(latestAvatar);
+        }
+
+        if (new ClientPreferences(ctx).isChatBubblesEnabled()) {
+            Intent bubbleIntent = new Intent(ctx, BubbleChatActivity.class);
+            bubbleIntent.setAction("uk.co.rebuttalchat.BUBBLE_" + profile.profileId + "_" + roomId);
+            bubbleIntent.putExtra(BubbleChatActivity.EXTRA_PROFILE_ID, String.valueOf(profile.profileId));
+            bubbleIntent.putExtra(BubbleChatActivity.EXTRA_ROOM_ID, roomId.toString());
+            int bubbleReqCode = ("bubble_pi_" + profile.profileId + "_" + roomId).hashCode();
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
+            PendingIntent bubblePi = PendingIntent.getActivity(ctx, bubbleReqCode, bubbleIntent, piFlags);
+
+            NotificationCompat.BubbleMetadata bubbleMeta =
+                    new NotificationCompat.BubbleMetadata.Builder(bubblePi, bubbleIcon)
+                            .setDesiredHeight(600)
+                            .build();
+
+            builder.setShortcutId(roomShortcutId(profile, roomId))
+                    .setBubbleMetadata(bubbleMeta);
+        }
+        safeNotify(ctx, notifId, builder.build());
+    }
+
+
+    public static void clearRoomNotification(Context ctx, Profile profile, RoomId roomId) {
+        if (profile == null || roomId == null) {
+            return;
+        }
+        NotificationManagerCompat.from(ctx).cancel(roomNotifId(profile, roomId));
+    }
+
+    public static void notifyVoiceStarted(Context ctx, Profile profile, String roomName, String starterName) {
+        int notifId = (profile.profileId + roomName + "voice").hashCode();
+        PendingIntent pi = buildOpenAppIntent(ctx, notifId);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, CHANNEL_VOICE)
+                .setSmallIcon(R.drawable.ic_notification_generic)
+                .setContentTitle("Voice started in " + roomName)
+                .setContentText(starterName + " joined " + roomName)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setContentIntent(pi);
+
+        safeNotify(ctx, notifId, builder.build());
+    }
+
+    private static PendingIntent buildOpenAppIntent(Context ctx, int requestCode) {
+        Intent intent = new Intent(ctx, MainActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        return PendingIntent.getActivity(
+                ctx, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static void safeNotify(Context ctx, int notifId, Notification notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        try {
+            NotificationManagerCompat.from(ctx).notify(notifId, notification);
+        } catch (SecurityException ignored) {
+        }
+    }
+
+
+    public static void notifyRoomAdded(Context ctx, Profile profile, RoomId roomId, String roomName) {
+        String channelId = ensureRoomChannel(ctx, profile, roomId, roomName);
+        String serverLabel = profile.serverName != null ? profile.serverName : profile.authority;
+
+        NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, channelId)
+                .setSmallIcon(R.drawable.ic_notification_generic)
+                .setContentTitle(serverLabel)
+                .setContentText("New channel created: " + roomName)
+                .setAutoCancel(true)
+                .setContentIntent(buildOpenRoomPendingIntent(ctx, profile, roomId));
+
+        safeNotify(ctx, ("room_add_" + profile.profileId + "_" + roomId).hashCode(), b.build());
+    }
+
+    public static void notifyRoomRemoved(Context ctx, Profile profile, RoomId roomId, String roomName) {
+        removeRoomShortcut(ctx, profile, roomId);
+        String channelId = ensureRoomChannel(ctx, profile, roomId, roomName);
+        String serverLabel = profile.serverName != null ? profile.serverName : profile.authority;
+
+        NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, channelId)
+                .setSmallIcon(R.drawable.ic_notification_generic)
+                .setContentTitle(serverLabel)
+                .setContentText("Channel removed: " + roomName)
+                .setAutoCancel(true)
+                .setContentIntent(buildOpenRoomPendingIntent(ctx, profile, null));
+
+        safeNotify(ctx, ("room_del_" + profile.profileId + "_" + roomId).hashCode(), b.build());
+    }
+
+
+    private static PendingIntent buildOpenRoomPendingIntent(Context ctx, Profile profile, RoomId roomId) {
+        Intent intent = new Intent(ctx, MainActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (profile != null) {
+            intent.putExtra("profile_id", String.valueOf(profile.profileId));
+        }
+        if (roomId != null) {
+            intent.putExtra("room_id", roomId.toString());
+        }
+        int reqCode = ((profile != null ? profile.profileId : "") + "_" + (roomId != null ? roomId : "home")).hashCode();
+        return PendingIntent.getActivity(
+                ctx,
+                reqCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+    }
+
+    private static Bitmap loadAvatarBitmap(
+            Context ctx, @NonNull Profile profile, @Nullable UserId userId, @NonNull String avatarUrlOverride) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return null;
+        }
+        String url = !avatarUrlOverride.isEmpty()
+                ? ProfileCache.resolveServerUrl(profile, avatarUrlOverride)
+                : userId != null ? new ProfileCache(ctx).getUserAvatarUrl(profile, userId) : null;
+
+        if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            return null;
+        }
+        try {
+            return Glide.with(ctx.getApplicationContext())
+                    .asBitmap()
+                    .load(url)
+                    .circleCrop()
+                    .submit(128, 128)
+                    .get();
+        } catch (Exception ignored) {
+            return null;
+        }
+
+
+    }
+
+    public static Notification buildServiceNotification(Context ctx, int connectedCount, int totalCount) {
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        if (nm != null && nm.getNotificationChannel(CHANNEL_SERVICE) == null) {
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_SERVICE,
+                    "Background Connection",
+                    NotificationManager.IMPORTANCE_MIN
+            );
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+        }
+
+        String text = totalCount == 0
+                ? "No servers configured"
+                : ("Connected to " + connectedCount + " of " + totalCount + " servers");
+
+        return new NotificationCompat.Builder(ctx, CHANNEL_SERVICE)
+                .setSmallIcon(R.drawable.ic_notification_generic)
+                .setContentTitle("Rebuttal")
+                .setContentText(text)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setContentIntent(buildOpenAppIntent(ctx, SERVICE_NOTIF_ID))
+                .build();
+    }
+
+    private static void publishRoomShortcut(
+            Context ctx,
+            Profile profile,
+            RoomId roomId,
+            String roomName,
+            IconCompat icon
+    ) {
+        String shortcutId = roomShortcutId(profile, roomId);
+        String serverLabel = profile.serverName != null ? profile.serverName : profile.authority;
+        String label = roomName + " (" + serverLabel + ")";
+
+        Intent launchIntent = new Intent(ctx, MainActivity.class);
+        launchIntent.setAction(Intent.ACTION_VIEW);
+        launchIntent.putExtra("profile_id", profile.profileId);
+        launchIntent.putExtra("room_id", roomId.toString());
+
+        ShortcutInfoCompat shortcut =
+                new ShortcutInfoCompat.Builder(ctx, shortcutId)
+                        .setShortLabel(label)
+                        .setLongLabel(label)
+                        .setIcon(icon)
+                        .setLongLived(true)
+                        .setIntent(launchIntent)
+                        .build();
+
+        ShortcutManagerCompat.pushDynamicShortcut(ctx, shortcut);
+    }
+
+    public static void removeRoomShortcut(Context ctx, Profile profile, RoomId roomId) {
+        if (profile == null || roomId == null) {
+            return;
+        }
+        ShortcutManagerCompat.removeDynamicShortcuts(
+                ctx, List.of(roomShortcutId(profile, roomId)));
+        String safeName = "bubble_" + (profile.profileId + "_" + roomId).hashCode() + ".png";
+        File cachedIcon = new File(ctx.getCacheDir(), safeName);
+        if (cachedIcon.exists()) {
+            cachedIcon.delete();
+        }
+    }
+
+
+}

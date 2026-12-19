@@ -41,7 +41,6 @@ import uk.co.rebuttalchat.rebuttal.ProfileId;
 /**
  * A disk/pref cache of enough information
  * to keep the UI interactive while disconnected.
- *
  * Helps deal with the problem in webapp and rust clients
  * where server going down makes the entire app unusable.
  */
@@ -90,7 +89,9 @@ public final class ProfileCache {
 
     public List<CachedRoom> getRooms(@NonNull ProfileId profileId) {
         String raw = prefs.getString("rooms_" + profileId, null);
-        if (raw == null || raw.isEmpty()) return List.of();
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
         try {
             JSONArray arr = new JSONArray(raw);
             List<CachedRoom> out = new ArrayList<>(arr.length());
@@ -117,7 +118,9 @@ public final class ProfileCache {
         boolean hadPrior = hasCachedRooms(profileId);
         List<CachedRoom> prior = getRooms(profileId);
         Map<RoomId, CachedRoom> priorMap = new HashMap<>();
-        for (CachedRoom r : prior) priorMap.put(r.id(), r);
+        for (CachedRoom r : prior) {
+            priorMap.put(r.id(), r);
+        }
 
         List<CachedRoom> next = new ArrayList<>(liveRooms.size());
         Set<RoomId> nextIds = new HashSet<>();
@@ -171,7 +174,9 @@ public final class ProfileCache {
     }
 
     public void markRoomSeenUpTo(@NonNull ProfileId profileId, @NonNull RoomId roomId, int idx) {
-        if (idx < 0) return;
+        if (idx < 0) {
+            return;
+        }
         String key = "seen_" + profileId + "_" + roomId;
         int current = prefs.getInt(key, -1);
         if (idx > current) {
@@ -184,7 +189,9 @@ public final class ProfileCache {
     }
 
     public void markRoomNotifiedUpTo(@NonNull ProfileId profileId, @NonNull RoomId roomId, int idx) {
-        if (idx < 0) return;
+        if (idx < 0) {
+            return;
+        }
         String key = "notif_" + profileId + "_" + roomId;
         int current = prefs.getInt(key, -1);
         if (idx > current) {
@@ -197,7 +204,9 @@ public final class ProfileCache {
 
     public Set<RoomId> getActiveVoiceRooms(@NonNull ProfileId profileId) {
         Set<String> saved = prefs.getStringSet("voice_active_" + profileId, null);
-        if (saved == null || saved.isEmpty()) return new HashSet<>();
+        if (saved == null || saved.isEmpty()) {
+            return new HashSet<>();
+        }
         Set<RoomId> out = new HashSet<>(saved.size());
         for (String s : saved) {
             try {
@@ -236,7 +245,9 @@ public final class ProfileCache {
         for (String k : new ArrayList<>(pendingFlushes.keySet())) {
             if (k.startsWith(prefix)) {
                 Runnable r = pendingFlushes.remove(k);
-                if (r != null) MAIN_HANDLER.removeCallbacks(r);
+                if (r != null) {
+                    MAIN_HANDLER.removeCallbacks(r);
+                }
             }
         }
         diskIo.execute(() -> {
@@ -278,7 +289,9 @@ public final class ProfileCache {
 
     public String getUserAvatarUrl(@NonNull Profile profile, @NonNull UserId userId) {
         JSONObject userObj = findCachedUserJson(profile.profileId, userId);
-        if (userObj == null) return null;
+        if (userObj == null) {
+            return null;
+        }
         return resolveServerUrl(profile, userObj.optString("avatar"));
     }
 
@@ -349,7 +362,9 @@ public synchronized void cacheRoomMessages(
         @NonNull List<V1SharedMessageReal> incoming,
         @Nullable Integer segment
 ) {
-    if (incoming.isEmpty()) return;
+    if (incoming.isEmpty()) {
+        return;
+    }
     String key = cacheKey(profileId, roomId);
     Map<Integer, V1SharedMessageReal> byIdx = new LinkedHashMap<>();
     for (V1SharedMessageReal existing : getCachedRoomMessages(profileId, roomId)) {
@@ -457,7 +472,9 @@ public synchronized void deleteCachedMessages(@NonNull ProfileId profileId, @Non
 
     private JSONObject findCachedUserJson(@NonNull ProfileId profileId, @NonNull UserId userId) {
         String raw = prefs.getString("users_" + profileId, null);
-        if (raw == null || raw.isEmpty()) return null;
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
         String target = userId.toString();
         try {
             JSONArray arr = new JSONArray(raw);
@@ -472,7 +489,9 @@ public synchronized void deleteCachedMessages(@NonNull ProfileId profileId, @Non
     }
 
     public static String resolveServerUrl(@NonNull Profile profile, @NonNull String rawPath) {
-        if (rawPath.isEmpty()) return null;
+        if (rawPath.isEmpty()) {
+            return null;
+        }
         if (rawPath.startsWith("http://") || rawPath.startsWith("https://")) {
             return rawPath;
         }

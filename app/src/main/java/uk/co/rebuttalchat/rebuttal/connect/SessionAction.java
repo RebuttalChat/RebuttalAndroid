@@ -143,7 +143,7 @@ public sealed interface SessionAction {
     record ChangePassword(@NonNull ProfileId profileId, @NonNull String oldPassword, @NonNull String newPassword, @Nullable String twoFactorCode) implements SessionAction {}
     record DeleteAccount(@NonNull ProfileId profileId, @NonNull String password, @Nullable String twoFactorCode) implements SessionAction {}
 
-    record UploadFile(@NonNull ProfileId profileId, @NonNull String fileName, @NonNull String base64Data) implements SessionAction {
+    record UploadFile(@NonNull ProfileId profileId, @NonNull String fileName, String base64Data) implements SessionAction {
         @Override
         public boolean isQueueableOffline() {
             return true;

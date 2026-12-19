@@ -1,3 +1,14 @@
 <resources>
     <string name="app_name">Rebuttal</string>
+    <string name="server_muted">Server Muted</string>
+    <string name="unmute">Unmute</string>
+    <string name="mute">Mute</string>
+    <string name="cam_on">Cam On</string>
+    <string name="cam_off">Cam Off</string>
+    <string name="leave">Leave</string>
+
+    <plurals name="voice_participant_count">
+        <item quantity="one">%d participant</item>
+        <item quantity="other">%d participants</item>
+    </plurals>
 </resources>

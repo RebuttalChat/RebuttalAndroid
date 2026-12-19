@@ -3,7 +3,6 @@ package uk.co.rebuttalchat.rebuttal.connect;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,12 +22,6 @@ import uk.co.rebuttalchat.rebuttal.settings.CredentialVault;
 public final class SessionRepository {
     private static volatile SessionRepository instance;
     private static final String PREF_NOTIF_MODE = "room_notif_mode";
-
-
-
-    public interface SessionEventListener {
-        void onSessionEvent(SessionEvent event);
-    }
 
     public static SessionRepository getInstance(Context context) {
         if (instance == null) {
@@ -85,7 +78,6 @@ public final class SessionRepository {
         return created;
     }
 
-    @Nullable
     public ProfileSession getSession(ProfileId profileId) {
         return profileId != null ? sessions.get(profileId) : null;
     }
@@ -111,7 +103,7 @@ public final class SessionRepository {
     public void addListener(SessionEventListener listener) { listeners.addIfAbsent(listener); }
     public void removeListener(SessionEventListener listener) { listeners.remove(listener); }
 
-    @Nullable
+
     public Profile findProfile(ProfileId profileId) {
         if (profileId == null) {
             return null;
@@ -161,7 +153,7 @@ public final class SessionRepository {
         return activeProfile != null ? getLastStatusDetail(activeProfile.profileId) : "";
     }
 
-    public void setViewingRoom(@Nullable ProfileId profileId, @Nullable RoomId roomId) {
+    public void setViewingRoom(ProfileId profileId, RoomId roomId) {
         ProfileSession ps = getSession(profileId);
         if (ps == null) {
             return;
@@ -174,7 +166,7 @@ public final class SessionRepository {
         }
     }
 
-    public void setViewingRoom(@Nullable RoomId roomId) {
+    public void setViewingRoom(RoomId roomId) {
         if (activeProfile != null) {
             setViewingRoom(activeProfile.profileId, roomId);
         }

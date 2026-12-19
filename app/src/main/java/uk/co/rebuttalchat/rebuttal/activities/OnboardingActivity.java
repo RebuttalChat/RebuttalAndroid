@@ -175,13 +175,17 @@ public class OnboardingActivity extends AppCompatActivity {
     }
 
     private boolean hasNotificationPermission() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return true;
+        }
         return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                 == PackageManager.PERMISSION_GRANTED;
     }
 
     private void refreshNotificationButtonState() {
-        if (btnGrantNotifRef == null) return;
+        if (btnGrantNotifRef == null) {
+            return;
+        }
         boolean granted = hasNotificationPermission();
         btnGrantNotifRef.setEnabled(!granted);
         btnGrantNotifRef.setText(granted ? "Notifications Enabled" : "Enable Notifications");
@@ -564,7 +568,9 @@ public class OnboardingActivity extends AppCompatActivity {
         }
 
         private void refreshNotificationButtonState() {
-            if (btnGrantNotifRef == null) return;
+            if (btnGrantNotifRef == null) {
+                return;
+            }
             boolean granted = hasNotificationPermission();
             btnGrantNotifRef.setEnabled(!granted);
             btnGrantNotifRef.setText(granted
@@ -575,9 +581,13 @@ public class OnboardingActivity extends AppCompatActivity {
     }
 
     private boolean areSystemBubblesAllowed() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return false;
+        }
         NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm == null) return false;
+        if (nm == null) {
+            return false;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             return nm.getBubblePreference() != NotificationManager.BUBBLE_PREFERENCE_NONE;
         }
@@ -585,7 +595,9 @@ public class OnboardingActivity extends AppCompatActivity {
     }
 
     private void refreshBubbleButtonState() {
-        if (btnBubbleSettingsRef == null) return;
+        if (btnBubbleSettingsRef == null) {
+            return;
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             btnBubbleSettingsRef.setVisibility(View.GONE);
             return;

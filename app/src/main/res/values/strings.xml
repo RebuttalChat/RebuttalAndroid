@@ -50,5 +50,28 @@
     <string name="camera_reason">Allow camera access to share your webcam in voice rooms, take photos in chat and scan QR invite codes.</string>
     <string name="draw_over">Voice Chat Overlay</string>
     <string name="draw_over_reason">Allow drawing over other apps so active voice calls pop out into a draggable mini-window when you navigate away.</string>
+    <string name="connection_lost">Connection Lost</string>
+    <string name="no_room_selected">Select a room!</string>
+    <string name="connecting">Connecting...</string>
+    <string name="display_name">Display Name</string>
+    <string name="email">Email</string>
+    <string name="password">Password</string>
+    <string name="invite_code">Invite Code</string>
+    <string name="twofa_code">2FA Code</string>
+    <string name="log_in">Log in</string>
+    <string name="sign_up">Sign up</string>
+    <string name="no_server">No Server</string>
+    <string name="switch_account">Switch Account</string>
+    <string name="rooms">Rooms</string>
+    <string name="windows">Windows</string>
+    <string name="client_settings">App Settings</string>
+    <string name="users">Users</string>
+    <string name="account_settings">Account</string>
+    <string name="server_settings">Admin</string>
+    <string name="add_account">Add Account</string>
+    <string name="enter_a_server_address_or_scan_a_qr_code">Enter a server address or scan a QR code.</string>
+    <string name="server">Server</string>
+    <string name="connect">Connect</string>
+    <string name="scan_qr_code">Scan QR Code</string>
 
 </resources>

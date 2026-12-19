@@ -1,5 +1,7 @@
 package uk.co.rebuttalchat.rebuttal.activities;
 
+import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -8,11 +10,17 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import uk.co.rebuttalchat.rebuttal.ProfileId;
 import uk.co.rebuttalchat.rebuttal.R;
 
 
 public class ServerSettingsActivity extends AppCompatActivity {
+    private static final String EXTRA_PROFILE_ID = "profile_id";
 
+    public static Intent newIntent(Context context, ProfileId profileId) {
+        return new Intent(context, ServerSettingsActivity.class)
+                .putExtra(EXTRA_PROFILE_ID, profileId.toString());
+    }
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

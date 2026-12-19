@@ -78,5 +78,10 @@
     <string name="sign_up_arrow"><![CDATA[< Sign Up]]></string>
     <string name="verify_2fa_code">Verify with 2FA</string>
     <string name="loading_rooms">Loading...</string>
+    <string name="jump_to_latest_messages">Jump to newest</string>
+    <string name="message">Message...</string>
+    <string name="attach_image">Add Attachment</string>
+    <string name="send">Send</string>
+    <string name="attached_image_preview">Attached image preview</string>
 
 </resources>

@@ -41,7 +41,9 @@ import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeFamily;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 import uk.co.rebuttalchat.rebuttal.ui.RoomListAdapter;
+import uk.co.rebuttalchat.rebuttal.ui.TextRoomFragment;
 import uk.co.rebuttalchat.rebuttal.ui.UserListAdapter;
+import uk.co.rebuttalchat.rebuttal.ui.VoiceLobbyFragment;
 
 public class MainActivity extends AppCompatActivity implements SessionEventListener {
     private ActivityMainBinding binding;
@@ -116,6 +118,14 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         /* User list */
         userAdapter = new UserListAdapter(user -> {
             binding.drawerLayout.closeDrawer(GravityCompat.END);
+        });
+        userAdapter = new UserListAdapter(user -> {
+            binding.drawerLayout.closeDrawer(GravityCompat.END);
+            Fragment current =
+                    getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
+            if (current instanceof TextRoomFragment textFragment) {
+                textFragment.tagUser(user);
+            }
         });
         binding.rvUsers.setAdapter(userAdapter);
 
@@ -386,7 +396,13 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         pendingSharedImageUri = null;
 
         openRoom(targetRoom);
-        // TODO Image share forwarding
+        if (uri != null) {
+            getSupportFragmentManager().executePendingTransactions();
+            Fragment f = getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
+            if (f instanceof TextRoomFragment textFrag) {
+                textFrag.attachImageUri(uri);
+            }
+        }
     }
 
     private void openRoom(V1SharedRoom room) {
@@ -397,7 +413,17 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         binding.emptyCenterPlaceholder.setVisibility(View.GONE);
         binding.roomFragmentContainer.setVisibility(View.VISIBLE);
         binding.drawerLayout.closeDrawer(GravityCompat.START);
-        // TODO Replace center
+        if (room.type() == V1SharedRoomType.VOICE) {
+            getSupportFragmentManager()
+                    .beginTransaction()
+                    .replace(R.id.room_fragment_container, VoiceLobbyFragment.newInstance(boundProfileId, room.id()))
+                    .commit();
+        } else {
+            getSupportFragmentManager()
+                    .beginTransaction()
+                    .replace(R.id.room_fragment_container, TextRoomFragment.newInstance(boundProfileId, room.id()))
+                    .commit();
+        }
     }
 
     private void applyProfileAuthDefaults(Profile profile) {

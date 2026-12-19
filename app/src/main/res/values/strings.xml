@@ -133,5 +133,22 @@
     <string name="mic_on">Mic On</string>
     <string name="muted">Muted</string>
     <string name="voice_room_nameless">Voice Room</string>
+    <string name="copy_text">Copy text</string>
+    <string name="copied_to_clipboard">Copied to clipboard</string>
+    <string name="open_image_in_browser">Open image in browser</string>
+    <string name="edit_message">Edit message</string>
+    <string name="delete_message">Delete message</string>
+    <string name="delete_confirm">Remove this message from the channel?</string>
+    <string name="rename_room">Rename room</string>
+    <string name="room_name">Room name</string>
+    <string name="delete_room">Delete room</string>
+    <string name="delete_room_confirm">Delete \'%s\'? This cannot be undone</string>
+    <string name="mention_user">Mention @%s</string>
+    <string name="rename_user">Rename user</string>
+    <string name="delete_user">Delete user</string>
+    <string name="delete_user_confirm">Delete user \'%s\'? This cannot be undone</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="delete">Delete</string>
 
 </resources>

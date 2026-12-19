@@ -40,6 +40,7 @@ import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeFamily;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 import uk.co.rebuttalchat.rebuttal.ui.AppViewportState;
+import uk.co.rebuttalchat.rebuttal.ui.ContextMenuHelper;
 import uk.co.rebuttalchat.rebuttal.ui.RoomListAdapter;
 import uk.co.rebuttalchat.rebuttal.ui.SurfaceKind;
 import uk.co.rebuttalchat.rebuttal.ui.TextRoomFragment;
@@ -118,6 +119,9 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             openRoom(room);
         });
         binding.rvRooms.setAdapter(roomAdapter);
+        roomAdapter.setOnRoomLongClickListener((anchor, room) ->
+                ContextMenuHelper.showRoomMenu(this, anchor, activeProfile.profileId, room));
+
 
         /* User list */
         userAdapter = new UserListAdapter(user -> {
@@ -132,6 +136,17 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             }
         });
         binding.rvUsers.setAdapter(userAdapter);
+        userAdapter.setOnUserLongClickListener((anchor, user) -> {
+            Fragment current =
+                    getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
+            Runnable mentionAction = (current instanceof TextRoomFragment textFragment)
+                    ? () -> {
+                binding.drawerLayout.closeDrawer(GravityCompat.END);
+                textFragment.tagUser(user);
+            }
+                    : null;
+            ContextMenuHelper.showUserMenu(this, anchor, activeProfile.profileId, user, mentionAction);
+        });
 
         binding.tvServerName.setText(activeProfile.serverName);
         binding.topAppBar.setTitle(activeProfile.serverName);
@@ -237,7 +252,9 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
 
 
     public void onSessionEvent(SessionEvent event) {
-        if (binding == null || activeProfile == null) return;
+        if (binding == null || activeProfile == null) {
+            return;
+        }
         ProfileId eventPid = event.profileId();
 
         if (event instanceof SessionEvent.CustomWindowOpened opened) {
@@ -249,11 +266,15 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             return;
         }
 
-        if (!eventPid.equals(activeProfile.profileId)) return;
+        if (!eventPid.equals(activeProfile.profileId)) {
+            return;
+        }
 
         if (event instanceof SessionEvent.PhaseChanged pc) {
             Profile fresh = repo.findProfile(eventPid);
-            if (fresh != null) activeProfile = fresh;
+            if (fresh != null) {
+                activeProfile = fresh;
+            }
 
             binding.tvServerName.setText(activeProfile.serverName);
             binding.tvConnectServerName.setText(activeProfile.serverName);

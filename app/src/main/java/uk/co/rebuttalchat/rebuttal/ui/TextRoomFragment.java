@@ -85,7 +85,9 @@ public final class TextRoomFragment extends Fragment
 
     private final ActivityResultLauncher<String> pickImageLauncher =
             registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-                if (uri != null) attachImageUri(uri);
+                if (uri != null) {
+                    attachImageUri(uri);
+                }
             });
 
     private final ActivityResultLauncher<Uri> takePictureLauncher =
@@ -144,7 +146,9 @@ public final class TextRoomFragment extends Fragment
                 ));
             }
         });
-
+        adapter.setOnMessageLongClickListener((anchor, msg, resolvedImageUrl) ->
+                ContextMenuHelper.showMessageMenu(
+                        requireContext(), anchor, profileId, roomId, msg, resolvedImageUrl));
         adapter.setOnline(repo.getPhase(profileId) == ConnectionPhase.CONNECTED_V1);
         layoutManager = new LinearLayoutManager(requireContext());
         layoutManager.setStackFromEnd(true);
@@ -265,7 +269,9 @@ public final class TextRoomFragment extends Fragment
 
     @Override
     public void onSessionEvent(SessionEvent event) {
-        if (binding == null || profileId == null) return;
+        if (binding == null || profileId == null) {
+            return;
+        }
         if (event instanceof SessionEvent.PhaseChanged pc && pc.profileId().equals(profileId)) {
             boolean onlineNow = pc.phase() == ConnectionPhase.CONNECTED_V1;
             adapter.setOnline(onlineNow);
@@ -294,7 +300,9 @@ public final class TextRoomFragment extends Fragment
             List<V1SharedMessageReal> allCachedMessages,
             @Nullable Integer updatedSegment
     ) {
-        if (binding == null || !updatedProfileId.equals(profileId) || !updatedRoomId.equals(roomId)) return;
+        if (binding == null || !updatedProfileId.equals(profileId) || !updatedRoomId.equals(roomId)) {
+            return;
+        }
 
         if (updatedSegment != null) {
             loadingOlder = false;
@@ -318,7 +326,9 @@ public final class TextRoomFragment extends Fragment
                     binding.rvMessages.scrollToPosition(adapter.getItemCount() - 1);
                 }
                 binding.rvMessages.post(() -> {
-                    if (binding == null) return;
+                    if (binding == null) {
+                        return;
+                    }
                     if (!binding.rvMessages.canScrollVertically(-1) && currentLowestSegment > 0) {
                         maybeLoadOlderSegment();
                     } else {
@@ -336,7 +346,9 @@ public final class TextRoomFragment extends Fragment
         }
     }
     public void tagUser(V1SharedUser user) {
-        if (binding == null || user == null) return;
+        if (binding == null || user == null) {
+            return;
+        }
         pendingTags.put(user.id(), user.name());
         updatePendingTagsBanner();
         String insertion = "@" + user.name() + " ";
@@ -377,11 +389,15 @@ public final class TextRoomFragment extends Fragment
     }
 
     private void sendCurrentInput() {
-        if (profileId == null) return;
+        if (profileId == null) {
+            return;
+        }
         String text = binding.etMessageInput.getText() == null
                 ? "" : binding.etMessageInput.getText().toString().trim();
         Uri imageToSend = pendingImageUri;
-        if (text.isEmpty() && imageToSend == null) return;
+        if (text.isEmpty() && imageToSend == null) {
+            return;
+        }
         final ProfileId targetProfile = profileId;
         final RoomId targetRoom = roomId;
         final List<UserId> tagsSnapshot = new ArrayList<>(pendingTags.size());
@@ -410,7 +426,9 @@ public final class TextRoomFragment extends Fragment
         ioExecutor.execute(() -> {
             try (InputStream is = appCtx.getContentResolver().openInputStream(imageToSend);
                  ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
-                if (is == null) throw new IOException("Unable to read image");
+                if (is == null) {
+                    throw new IOException("Unable to read image");
+                }
                 byte[] chunk = new byte[8192];
                 int n;
                 while ((n = is.read(chunk)) != -1) {
@@ -419,7 +437,9 @@ public final class TextRoomFragment extends Fragment
                 String base64 = Base64.encodeToString(buffer.toByteArray(), Base64.NO_WRAP);
 
                 requireActivity().runOnUiThread(() -> {
-                    if (binding != null) binding.btnSendMessage.setEnabled(true);
+                    if (binding != null) {
+                        binding.btnSendMessage.setEnabled(true);
+                    }
                     repo.dispatch(new SessionAction.SendMessage(
                             targetProfile,
                             targetRoom,
@@ -432,7 +452,9 @@ public final class TextRoomFragment extends Fragment
                 });
             } catch (Exception e) {
                 requireActivity().runOnUiThread(() -> {
-                    if (binding != null) binding.btnSendMessage.setEnabled(true);
+                    if (binding != null) {
+                        binding.btnSendMessage.setEnabled(true);
+                    }
                     Toast.makeText(appCtx, "Failed to attach image: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                 });
             }
@@ -465,7 +487,9 @@ public final class TextRoomFragment extends Fragment
     private void launchCamera() {
         try {
             File dir = new File(requireContext().getCacheDir(), "camera");
-            if (!dir.exists()) dir.mkdirs();
+            if (!dir.exists()) {
+                dir.mkdirs();
+            }
             File photoFile = new File(dir, "capture_" + System.currentTimeMillis() + ".jpg");
             cameraCaptureUri = FileProvider.getUriForFile(
                     requireContext(),
@@ -478,9 +502,13 @@ public final class TextRoomFragment extends Fragment
         }
     }
     public void attachImageUri(Uri uri) {
-        if (uri == null) return;
+        if (uri == null) {
+            return;
+        }
         this.pendingImageUri = uri;
-        if (binding == null) return;
+        if (binding == null) {
+            return;
+        }
         binding.layoutPendingAttachment.setVisibility(View.VISIBLE);
         binding.tvPendingFilename.setText(resolveFileName(uri));
         Glide.with(binding.ivPendingThumbnail)

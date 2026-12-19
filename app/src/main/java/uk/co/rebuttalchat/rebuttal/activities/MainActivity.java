@@ -23,6 +23,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import uk.co.rebuttalchat.java.protocol.RoomId;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoomType;
+import uk.co.rebuttalchat.rebuttal.NotificationHelper;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
 import uk.co.rebuttalchat.rebuttal.R;
 import uk.co.rebuttalchat.rebuttal.connect.ConnectionPhase;
@@ -430,6 +431,7 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
                 boundProfileId,
                 room.id()
         );
+        NotificationHelper.clearRoomNotification(this, activeProfile, room.id());
         binding.topAppBar.setTitle(room.name());
         repo.setViewingRoom(boundProfileId, room.id());
 

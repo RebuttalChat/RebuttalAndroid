@@ -61,6 +61,7 @@ import uk.co.rebuttalchat.rebuttal.NotificationHelper;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
 import uk.co.rebuttalchat.rebuttal.UnreadEntry;
 import uk.co.rebuttalchat.rebuttal.settings.CredentialVault;
+import uk.co.rebuttalchat.rebuttal.ui.AppViewportState;
 import uk.co.rebuttalchat.rebuttal.voice.VoiceSessionManager;
 
 
@@ -801,19 +802,14 @@ public final class RebuttalConnectionService extends Service {
             sendV1(profileId, new V1CtsGetMessages(segment - 1, roomId));
             return;
         }
-        SessionState state = mc.session.state;
         mc.session.catchupWatermarkByRoom.remove(roomId);
         mc.session.catchupBufferByRoom.remove(roomId);
         if (buffer.isEmpty()) {
             return;
         }
         buffer.sort(Comparator.comparingInt(m -> m.idx() != null ? m.idx() : Integer.MAX_VALUE));
+        List<V1SharedMessageReal> fresh = new ArrayList<>();
         int highestDeliveredIdx = watermark;
-        boolean addedAnyUnread = false;
-        boolean viewingNow = isViewingRoomNow(mc, roomId);
-        V1SharedMessageReal latestEligibleMsg = null;
-        boolean latestWasEnqueued = false;
-
         for (V1SharedMessageReal msg : buffer) {
             if (msg.idx() != null && msg.idx() <= highestDeliveredIdx) {
                 continue;
@@ -821,50 +817,9 @@ public final class RebuttalConnectionService extends Service {
             if (msg.idx() != null) {
                 highestDeliveredIdx = msg.idx();
             }
-            if (viewingNow) {
-                roomCache.markRoomSeenUpTo(profileId, roomId, highestDeliveredIdx);
-                roomCache.markRoomNotifiedUpTo(profileId, roomId, highestDeliveredIdx);
-            } else {
-                roomCache.markRoomNotifiedUpTo(profileId, roomId, highestDeliveredIdx);
-                if (msg.userId() != null && msg.userId().equals(state.myUserId)) {
-                    continue;
-                }
-                latestEligibleMsg = msg;
-                boolean isMention = state.myUserId != null
-                        && msg.tags() != null
-                        && msg.tags().contains(state.myUserId);
-                if (isMention) {
-                    if (enqueueMessageNotification(mc, roomId, msg)) {
-                        addedAnyUnread = true;
-                        latestWasEnqueued = true;
-                    }
-                } else {
-                    latestWasEnqueued = false;
-                }
-            }
+            fresh.add(msg);
         }
-
-        if (!viewingNow && latestEligibleMsg != null && !latestWasEnqueued) {
-            if (enqueueMessageNotification(mc, roomId, latestEligibleMsg)) {
-                addedAnyUnread = true;
-            }
-        }
-
-        if (addedAnyUnread) {
-            V1SharedRoom room = state.findRoom(roomId);
-            String roomName = room != null ? room.name() : "unknown";
-            List<UnreadEntry> queue = mc.session.unreadByRoom.get(roomId);
-            if (queue != null && !queue.isEmpty()) {
-                NotificationHelper.notifyRoomUnread(
-                        this,
-                        mc.profile,
-                        roomId,
-                        roomName,
-                        queue,
-                        repo.getRoomNotifMode()
-                );
-            }
-        }
+        notifyForNewMessages(mc, roomId, fresh);
     }
 
     private void checkVoiceRoomsStarted(
@@ -890,9 +845,9 @@ public final class RebuttalConnectionService extends Service {
                 V1SharedUser starterUser = state.findUserByPeer(firstPeer);
                 boolean isOwnAccount = firstPeer.equals(state.myPeerId)
                         || (starterUser != null && starterUser.id().equals(state.myUserId));
-                if (!isOwnAccount) {
+                if (!isOwnAccount && !isViewingRoomNow(mc, next.id())) {
                     String starterName = starterUser != null ? starterUser.name() : "Someone";
-                    NotificationHelper.notifyVoiceStarted(this, mc.profile, next.name(), starterName);
+                    NotificationHelper.notifyVoiceStarted(this, mc.profile, next.id(), next.name(), starterName);
                 }
             }
         }
@@ -916,7 +871,7 @@ public final class RebuttalConnectionService extends Service {
     }
 
     private boolean isViewingRoomNow(ManagedConnection mc, RoomId roomId) {
-        return repo.isRoomActivelyViewed(mc.profile.profileId, roomId);
+        return AppViewportState.getInstance().isRoomActivelyViewed(mc.profile.profileId, roomId);
     }
 
     private void handleIncomingMessageNotification(ManagedConnection mc, V1StcSendMessage sent) {
@@ -927,30 +882,71 @@ public final class RebuttalConnectionService extends Service {
         ProfileId profileId = mc.profile.profileId;
         RoomId roomId = sent.roomId();
         roomCache.cacheRoomMessages(profileId, roomId, List.of(real), null);
+        notifyForNewMessages(mc, roomId, List.of(real));
+    }
 
-        if (isViewingRoomNow(mc, roomId)) {
-            if (real.idx() != null) {
-                roomCache.markRoomSeenUpTo(profileId, roomId, real.idx());
-                roomCache.markRoomNotifiedUpTo(profileId, roomId, real.idx());
+    private void notifyForNewMessages(
+            @NonNull ManagedConnection mc,
+            @NonNull RoomId roomId,
+            @NonNull List<V1SharedMessageReal> messages
+    ) {
+        if (messages.isEmpty()) return;
+        ProfileId profileId = mc.profile.profileId;
+        SessionState state = mc.session.state;
+
+        int highestIdx = -1;
+        for (V1SharedMessageReal m : messages) {
+            if (m.idx() != null && m.idx() > highestIdx) {
+                highestIdx = m.idx();
+            }
+        }
+
+        boolean viewing = isViewingRoomNow(mc, roomId);
+        if (viewing) {
+            if (highestIdx >= 0) {
+                roomCache.markRoomSeenUpTo(profileId, roomId, highestIdx);
+                roomCache.markRoomNotifiedUpTo(profileId, roomId, highestIdx);
             }
             return;
         }
-        if (enqueueMessageNotification(mc, roomId, real)) {
-            V1SharedRoom room = mc.session.state.findRoom(roomId);
-            String roomName = room != null ? room.name() : "unknown";
-            List<UnreadEntry> queue = mc.session.unreadByRoom.get(roomId);
-            assert queue != null;
-            NotificationHelper.notifyRoomUnread(
-                    this,
-                    mc.profile,
-                    roomId,
-                    roomName,
-                    queue,
-                    repo.getRoomNotifMode()
-            );
+
+        if (highestIdx >= 0) {
+            roomCache.markRoomNotifiedUpTo(profileId, roomId, highestIdx);
         }
-        if (real.idx() != null) {
-            roomCache.markRoomNotifiedUpTo(profileId, roomId, real.idx());
+
+        V1SharedRoom room = state.findRoom(roomId);
+        String roomName = room != null ? room.name() : "unknown";
+        List<UnreadEntry> pingEntries = new ArrayList<>();
+        UnreadEntry latestOther = null;
+        int otherCount = 0;
+
+        for (V1SharedMessageReal msg : messages) {
+            if (msg.userId() != null && msg.userId().equals(state.myUserId)) {
+                continue;
+            }
+            if (!enqueueMessageNotification(mc, roomId, msg)) {
+                continue;
+            }
+            List<UnreadEntry> queue = mc.session.unreadByRoom.get(roomId);
+            if (queue == null || queue.isEmpty()) continue;
+            UnreadEntry entry = queue.get(queue.size() - 1);
+            otherCount++;
+            latestOther = entry;
+
+            boolean isMention = state.myUserId != null
+                    && msg.tags() != null
+                    && msg.tags().contains(state.myUserId);
+            if (isMention) {
+                pingEntries.add(entry);
+            }
+        }
+
+        if (latestOther != null) {
+            NotificationHelper.notifyRoomLatest(
+                    this, mc.profile, roomId, roomName, latestOther, otherCount, repo.getRoomNotifMode());
+        }
+        if (!pingEntries.isEmpty()) {
+            NotificationHelper.notifyRoomPings(this, mc.profile, roomId, roomName, pingEntries);
         }
     }
 

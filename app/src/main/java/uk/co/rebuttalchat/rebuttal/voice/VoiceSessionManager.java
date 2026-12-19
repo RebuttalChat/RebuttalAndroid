@@ -49,4 +49,16 @@ public final class VoiceSessionManager {
     public void onPacketFromProfile(Profile profile, V1StcPacket packet) {
         // TODO
     }
+
+    public void notifyPreviewSettingsChanged() {
+        // TODO
+    }
+
+    public void updateBlurSettings(boolean enabled, boolean hardware) {
+        // TODO
+    }
+
+    public void restartCameraCaptureIfActive() {
+        // TODO
+    }
 }

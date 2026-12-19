@@ -5,14 +5,21 @@ import android.content.SharedPreferences;
 
 
 public final class ClientPreferences {
-    private static final String KEY_ONBOARDING_COMPLETE = "onboarding_complete";
     private static final String PREFS = "rebuttal_settings";
+    private static final String KEY_ONBOARDING_COMPLETE = "onboarding_complete";
     private static final String KEY_CHAT_BUBBLES_ENABLED = "chat_bubbles_enabled";
+    private static final String KEY_BACKGROUND_SERVICE_ENABLED = "background_service_enabled";
+    private static final String KEY_NOISE_SUPPRESSION = "audio_noise_suppression";
+    private static final String KEY_ECHO_CANCELLATION = "audio_echo_cancellation";
+    private static final String KEY_VOICE_TRIGGER = "audio_voice_trigger";
+    private static final String KEY_FLIP_CAMERA = "video_flip_camera";
+    private static final String KEY_BLUR_BACKGROUND = "video_blur_background";
+    private static final String KEY_STREAM_RES = "stream_max_resolution";
+    private static final String KEY_STREAM_FPS = "stream_max_fps";
+    private static final String KEY_HARDWARE_BLUR = "hardware_blue";
     private static final String KEY_THEME_FAMILY = "selected_theme_family";
     private static final String KEY_NIGHT_PREF = "selected_night_pref";
     private static final String KEY_CHAT_LAYOUT = "chat_layout_mode";
-    private static final String KEY_BACKGROUND_SERVICE_ENABLED = "background_service_enabled";
-
     private final SharedPreferences prefs;
 
     public ThemeFamily getThemeFamily() {
@@ -53,7 +60,13 @@ public final class ClientPreferences {
     public void setChatLayoutMode(ThemeManager.ChatLayoutMode mode) {
         prefs.edit().putString(KEY_CHAT_LAYOUT, mode.name()).apply();
     }
+    public boolean isHardwareBlur() {
+        return prefs.getBoolean(KEY_HARDWARE_BLUR, true);
+    }
 
+    public void setHardwareBlur(boolean enabled) {
+        prefs.edit().putBoolean(KEY_HARDWARE_BLUR, enabled).apply();
+    }
     public boolean isChatBubblesEnabled() {
         return prefs.getBoolean(KEY_CHAT_BUBBLES_ENABLED, true);
     }
@@ -73,7 +86,28 @@ public final class ClientPreferences {
     public void setBackgroundServiceEnabled(boolean enabled) {
         prefs.edit().putBoolean(KEY_BACKGROUND_SERVICE_ENABLED, enabled).apply();
     }
+
     public boolean isOnboardingComplete() { return prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false); }
     public void setOnboardingComplete(boolean v) { prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, v).apply(); }
 
+    public boolean isNoiseSuppression() { return prefs.getBoolean(KEY_NOISE_SUPPRESSION, true); }
+    public void setNoiseSuppression(boolean v) { prefs.edit().putBoolean(KEY_NOISE_SUPPRESSION, v).apply(); }
+
+    public boolean isEchoCancellation() { return prefs.getBoolean(KEY_ECHO_CANCELLATION, true); }
+    public void setEchoCancellation(boolean v) { prefs.edit().putBoolean(KEY_ECHO_CANCELLATION, v).apply(); }
+
+    public boolean isVoiceTrigger() { return prefs.getBoolean(KEY_VOICE_TRIGGER, true); }
+    public void setVoiceTrigger(boolean v) { prefs.edit().putBoolean(KEY_VOICE_TRIGGER, v).apply(); }
+
+    public boolean isFlipCamera() { return prefs.getBoolean(KEY_FLIP_CAMERA, true); }
+    public void setFlipCamera(boolean v) { prefs.edit().putBoolean(KEY_FLIP_CAMERA, v).apply(); }
+
+    public boolean isBlurBackground() { return prefs.getBoolean(KEY_BLUR_BACKGROUND, false); }
+    public void setBlurBackground(boolean v) { prefs.edit().putBoolean(KEY_BLUR_BACKGROUND, v).apply(); }
+
+    public int getStreamMaxResolution() { return prefs.getInt(KEY_STREAM_RES, 720); }
+    public void setStreamMaxResolution(int p) { prefs.edit().putInt(KEY_STREAM_RES, p).apply(); }
+
+    public int getStreamMaxFps() { return prefs.getInt(KEY_STREAM_FPS, 30); }
+    public void setStreamMaxFps(int fps) { prefs.edit().putInt(KEY_STREAM_FPS, fps).apply(); }
 }

@@ -4,13 +4,11 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.SystemBarStyle;
-import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.IntentCompat;
 import androidx.core.graphics.Insets;
@@ -40,10 +38,13 @@ import uk.co.rebuttalchat.rebuttal.databinding.ActivityMainBinding;
 import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeFamily;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
+import uk.co.rebuttalchat.rebuttal.ui.AppViewportState;
 import uk.co.rebuttalchat.rebuttal.ui.RoomListAdapter;
+import uk.co.rebuttalchat.rebuttal.ui.SurfaceKind;
 import uk.co.rebuttalchat.rebuttal.ui.TextRoomFragment;
 import uk.co.rebuttalchat.rebuttal.ui.UserListAdapter;
 import uk.co.rebuttalchat.rebuttal.ui.VoiceLobbyFragment;
+import uk.co.rebuttalchat.rebuttal.voice.VoiceOverlayService;
 
 public class MainActivity extends AppCompatActivity implements SessionEventListener {
     private ActivityMainBinding binding;
@@ -55,7 +56,9 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
 
     private RoomId pendingDestinationRoomId;
     private Uri pendingSharedImageUri;
-
+    private final String viewportSurfaceKey = "main:" + System.identityHashCode(this);
+    private ProfileId displayedProfileId;
+    private RoomId displayedRoomId;
 
     private boolean isSignUpMode = false;
     private boolean isTwoFactorStep = false;
@@ -210,6 +213,14 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
     protected void onStart() {
         super.onStart();
         repo.addListener(this);
+        if (displayedProfileId != null && displayedRoomId != null) {
+            AppViewportState.getInstance().setSurfaceRoom(
+                    viewportSurfaceKey,
+                    SurfaceKind.ACTIVITY,
+                    displayedProfileId,
+                    displayedRoomId
+            );
+        }
         ProfileId pid = activeProfile.profileId;
         onSessionEvent(new SessionEvent.PhaseChanged(pid, repo.getPhase(), repo.getLastStatusDetail()));
         onSessionEvent(new SessionEvent.StateUpdated(pid, repo.getSessionState()));
@@ -218,9 +229,11 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
 
     @Override
     protected void onStop() {
+        AppViewportState.getInstance().clearSurface(viewportSurfaceKey);
         repo.removeListener(this);
         super.onStop();
     }
+
 
     public void onSessionEvent(SessionEvent event) {
         if (binding == null || activeProfile == null) return;
@@ -322,7 +335,9 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
     }
 
     private void updateDisconnectedBanner() {
-        if (binding == null || activeProfile == null) return;
+        if (binding == null || activeProfile == null) {
+            return;
+        }
         ProfileId pid = activeProfile.profileId;
         boolean isAuthed = activeProfile.authState == Profile.AuthState.AUTHENTICATED;
         boolean isConnected = repo.getPhase(activeProfile.profileId) == ConnectionPhase.CONNECTED_V1;
@@ -407,6 +422,14 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
 
     private void openRoom(V1SharedRoom room) {
         ProfileId boundProfileId = activeProfile.profileId;
+        displayedProfileId = boundProfileId;
+        displayedRoomId = room.id();
+        AppViewportState.getInstance().setSurfaceRoom(
+                viewportSurfaceKey,
+                SurfaceKind.ACTIVITY,
+                boundProfileId,
+                room.id()
+        );
         binding.topAppBar.setTitle(room.name());
         repo.setViewingRoom(boundProfileId, room.id());
 
@@ -493,14 +516,22 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
     }
 
     private void consumeLaunchExtras(Intent intent) {
-        if (intent == null) return;
+        if (intent == null) {
+            return;
+        }
 
         String rawProfileId = intent.getStringExtra(ShareTargetActivity.EXTRA_SHARE_PROFILE_ID);
+        if (rawProfileId == null) {
+            rawProfileId = intent.getStringExtra(VoiceOverlayService.EXTRA_VOICE_PROFILE_ID);
+        }
         if (rawProfileId == null) {
             rawProfileId = intent.getStringExtra("profile_id");
         }
 
         String rawRoomId = intent.getStringExtra(ShareTargetActivity.EXTRA_SHARE_ROOM_ID);
+        if (rawRoomId == null) {
+            rawRoomId = intent.getStringExtra(VoiceOverlayService.EXTRA_VOICE_ROOM_ID);
+        }
         if (rawRoomId == null) {
             rawRoomId = intent.getStringExtra("room_id");
         }
@@ -512,6 +543,8 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         intent.removeExtra(ShareTargetActivity.EXTRA_SHARE_PROFILE_ID);
         intent.removeExtra(ShareTargetActivity.EXTRA_SHARE_ROOM_ID);
         intent.removeExtra(ShareTargetActivity.EXTRA_SHARE_IMAGE_URI);
+        intent.removeExtra(VoiceOverlayService.EXTRA_VOICE_PROFILE_ID);
+        intent.removeExtra(VoiceOverlayService.EXTRA_VOICE_ROOM_ID);
         intent.removeExtra("profile_id");
         intent.removeExtra("room_id");
 
@@ -530,7 +563,9 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             }
         }
 
-        if (profileId == null && roomId == null && imageUri == null) return;
+        if (profileId == null && roomId == null && imageUri == null) {
+            return;
+        }
 
         if (roomId != null) {
             pendingDestinationRoomId = roomId;
@@ -540,7 +575,9 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         }
 
         Profile target = profileId != null ? repo.findProfile(profileId) : activeProfile;
-        if (target == null) return;
+        if (target == null) {
+            return;
+        }
 
         boolean switchingProfile = activeProfile == null || !activeProfile.profileId.equals(target.profileId);
         if (switchingProfile) {

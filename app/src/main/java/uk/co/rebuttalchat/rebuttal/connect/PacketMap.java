@@ -144,6 +144,12 @@ final class PacketMap {
         if (action instanceof SessionAction.SubmitWindowInput wi) {
             return V1CtsWindowInput.builder(wi.windowId(), wi.inputId(), wi.value(), wi.allInputs()).build();
         }
+        if (action instanceof SessionAction.JoinRoom join) {
+            return V1CtsJoinRoom.builder(join.roomId()).build();
+        }
+        if (action instanceof SessionAction.LeaveRoom){
+            return new V1CtsLeaveRoom();
+        }
         return null;
     }
 }

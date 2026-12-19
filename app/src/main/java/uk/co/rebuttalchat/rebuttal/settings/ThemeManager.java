@@ -55,10 +55,11 @@ public final class ThemeManager {
         return uiMode != Configuration.UI_MODE_NIGHT_YES;
     }
 
-    public static void apply(Activity activity) {
-        ThemeFamily family = getSavedFamily(activity);
-        boolean isLight = isLightTheme(activity);
-        activity.setTheme(isLight ? family.lightStyleRes : family.darkStyleRes);
+    public static void apply(Context context) {
+        ThemeFamily family = getSavedFamily(context);
+        boolean isLight = isLightTheme(context);
+        context.setTheme(isLight ? family.lightStyleRes : family.darkStyleRes);
     }
+
 
 }

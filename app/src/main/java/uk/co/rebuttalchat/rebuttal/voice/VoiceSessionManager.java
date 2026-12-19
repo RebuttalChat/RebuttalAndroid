@@ -7,6 +7,8 @@ import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -46,7 +48,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import uk.co.rebuttalchat.java.protocol.PeerId;
 import uk.co.rebuttalchat.java.protocol.RoomId;
 import uk.co.rebuttalchat.java.protocol.UserId;
-import uk.co.rebuttalchat.java.protocol.V1CtsLeaveRoom;
 import uk.co.rebuttalchat.java.protocol.V1CtsPeerDeviceState;
 import uk.co.rebuttalchat.java.protocol.V1CtsPeerVideo;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
@@ -63,9 +64,10 @@ import uk.co.rebuttalchat.java.protocol.V1StcVoiceSessionEnded;
 import uk.co.rebuttalchat.java.protocol.V1StcVoiceSessionStarted;
 import uk.co.rebuttalchat.rebuttal.NotificationHelper;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
-import uk.co.rebuttalchat.rebuttal.connect.ConnectionPhase;
+import uk.co.rebuttalchat.rebuttal.R;
 import uk.co.rebuttalchat.rebuttal.connect.Profile;
 import uk.co.rebuttalchat.rebuttal.connect.RebuttalConnectionService;
+import uk.co.rebuttalchat.rebuttal.connect.SessionAction;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.connect.SessionState;
 import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
@@ -205,21 +207,6 @@ public final class VoiceSessionManager {
     public boolean isUsingFrontCamera() { return isUsingFrontCamera; }
 
 
-    public synchronized void leaveVoiceRoom() {
-        ProfileId prevProfileId = this.activeProfileId;
-        RoomId prevRoomId = this.activeVoiceRoomId;
-
-        if (prevProfileId != null && prevRoomId != null) {
-            SessionRepository repo = SessionRepository.getInstance(appContext);
-            if (repo.getPhase(prevProfileId) == ConnectionPhase.CONNECTED_V1) {
-                repo.sendVoicePacket(prevProfileId, V1CtsLeaveRoom.builder().build());
-            }
-        }
-
-        teardownInternal();
-        notifyListeners();
-    }
-
 
     public synchronized void onProfileDisconnected(@Nullable Profile profile) {
         if (profile == null || activeProfileId == null) {
@@ -232,17 +219,18 @@ public final class VoiceSessionManager {
     }
 
     public synchronized void onPacketFromProfile(Profile sourceProfile, V1StcPacket packet) {
-        if (sourceProfile == null || !sourceProfile.profileId.equals(activeProfileId)) {
+        if (sourceProfile == null) {
             return;
         }
-        if (activeVoiceRoomId == null) {
+        if (packet instanceof V1StcVoiceSessionStarted started) {
+            handleSessionStarted(sourceProfile, started.roomId());
             return;
         }
-        if (packet instanceof V1StcVoiceSessionStarted started && started.roomId().equals(activeVoiceRoomId)) {
-            handleSessionStarted(sourceProfile);
-        } else if (packet instanceof V1StcVoiceSessionEnded ended && ended.roomId().equals(activeVoiceRoomId)) {
-            teardownInternal();
-            notifyListeners();
+        if (!sourceProfile.profileId.equals(activeProfileId) || activeVoiceRoomId == null) {
+            return;
+        }
+        if (packet instanceof V1StcVoiceSessionEnded ended && ended.roomId().equals(activeVoiceRoomId)) {
+            handleSessionEnded(sourceProfile);
         } else if (packet instanceof V1StcJoinRoom joined && joined.roomId().equals(activeVoiceRoomId)) {
             if (!joined.peerId().equals(localPeerId)) {
                 peerStates.computeIfAbsent(joined.peerId(), PeerMediaState::new);
@@ -312,6 +300,7 @@ public final class VoiceSessionManager {
         }
     }
 
+
     public void notifyPreviewSettingsChanged() {
         notifyListeners();
     }
@@ -347,6 +336,10 @@ public final class VoiceSessionManager {
 
     public boolean isInVoiceRoom() {
         return activeProfileId != null && activeVoiceRoomId != null;
+    }
+
+    public boolean isInVoiceRoom(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
+        return profileId.equals(activeProfileId) && roomId.equals(activeVoiceRoomId);
     }
 
     private void notifyListeners() {
@@ -480,7 +473,7 @@ public final class VoiceSessionManager {
             Profile profile = repo.findProfile(activeProfileId);
             SessionState state = repo.getSessionState(activeProfileId);
             V1SharedRoom room = state.findRoom(activeVoiceRoomId);
-            String roomName = room != null ? room.name() : "Voice Room";
+            String roomName = room != null ? room.name() : svc.getString(R.string.voice_room_nameless);
             int participantCount = (room != null && room.peers() != null && !room.peers().isEmpty())
                     ? room.peers().size()
                     : (peerStates.size() + 1);
@@ -542,13 +535,43 @@ public final class VoiceSessionManager {
         appContext.stopService(new Intent(appContext, VoiceOverlayService.class));
     }
 
-    private void handleSessionStarted(Profile profile) {
+    private void handleSessionStarted(Profile profile, RoomId roomId) {
         SessionRepository repo = SessionRepository.getInstance(appContext);
-        SessionState state = repo.getSessionState(profile.profileId);
-        if (state.myPeerId != null) {
-            this.localPeerId = state.myPeerId;
+        if (isInVoiceRoom()
+                && (!profile.profileId.equals(activeProfileId) || !roomId.equals(activeVoiceRoomId))) {
+            ProfileId prevProfileId = this.activeProfileId;
+            if (prevProfileId != null && !prevProfileId.equals(profile.profileId)) {
+                repo.dispatch(new SessionAction.LeaveRoom(prevProfileId));
+            }
+            setOverlayVisible(false);
+            teardownInternal();
         }
+
+        SessionState state = repo.getSessionState(profile.profileId);
+        boolean hasMicPerm = ContextCompat.checkSelfPermission(
+                appContext, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+
+        this.activeProfileId = profile.profileId;
+        this.activeVoiceRoomId = roomId;
+        this.localPeerId = state.myPeerId;
+        this.localMicEnabled = hasMicPerm;
+        this.localWebcamEnabled = false;
+        this.localServerMuted = false;
+        this.lastSpokenPeerId = null;
+        this.lastWebcamSpeakerPeerId = null;
+        peerStates.clear();
+        suppressedUsers.clear();
+        for (V1SharedUser u : state.users) {
+            if (Boolean.TRUE.equals(u.suppress())) {
+                suppressedUsers.add(u.id());
+            }
+        }
+
         this.sessionJoined = true;
+        syncServiceForegroundState();
+        setOverlayVisible(true);
+
         ensureWebRtcInitialized();
         startLocalAudio();
         initPersistentLocalVideoTrack();
@@ -572,6 +595,12 @@ public final class VoiceSessionManager {
         if (room != null) {
             syncPeersFromRoom(room);
         }
+        notifyListeners();
+    }
+
+    private void handleSessionEnded(Profile sourceProfile) {
+        setOverlayVisible(false);
+        teardownInternal();
         notifyListeners();
     }
     private void syncPeersFromRoom(V1SharedRoom room) {
@@ -1148,4 +1177,35 @@ public final class VoiceSessionManager {
         return peerId != null ? peerStates.get(peerId) : null;
     }
 
+    private void setOverlayVisible(boolean visible) {
+        boolean inRoom = isInVoiceRoom();
+        boolean canDraw = Settings.canDrawOverlays(appContext);
+        Log.i("Overlay", "setOverlayVisible visible=" + visible + " isInVoiceRoom=" + inRoom + " canDrawOverlays=" + canDraw);
+        if (!visible || !inRoom) {
+            try {
+                appContext.stopService(new Intent(appContext, VoiceOverlayService.class));
+            } catch (Exception ignored) {}
+            return;
+        }
+        if (canDraw) {
+            try {
+                appContext.startService(new Intent(appContext, VoiceOverlayService.class));
+            } catch (Exception e) {
+                Log.w("Overlay", "Unable to start VoiceOverlayService", e);
+            }
+        }
+    }
+
+    public synchronized void setWatchingLivestream(PeerId broadcasterPeerId, boolean watch) {
+        if (!isSessionJoined() || activeProfileId == null || broadcasterPeerId == null) {
+            return;
+        }
+        PeerMediaState pms = peerStates.get(broadcasterPeerId);
+        if (pms == null) {
+            return;
+        }
+        pms.watchingLivestream = watch;
+        sendPeerVideo(broadcasterPeerId, watch ? "stream_on" : "stream_off");
+        notifyListeners();
+    }
 }

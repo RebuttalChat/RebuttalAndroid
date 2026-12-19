@@ -12,6 +12,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -44,12 +45,18 @@ import uk.co.rebuttalchat.rebuttal.R;
 import uk.co.rebuttalchat.rebuttal.activities.MainActivity;
 import uk.co.rebuttalchat.rebuttal.connect.Profile;
 import uk.co.rebuttalchat.rebuttal.connect.ProfileCache;
+import uk.co.rebuttalchat.rebuttal.connect.SessionAction;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.connect.SessionState;
 import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
+import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
+import uk.co.rebuttalchat.rebuttal.ui.AppViewportState;
+import uk.co.rebuttalchat.rebuttal.ui.SurfaceKind;
+import uk.co.rebuttalchat.rebuttal.ui.ViewportListener;
 
 
-public class VoiceOverlayService extends Service implements VoiceStateListener {
+public class VoiceOverlayService extends Service implements VoiceStateListener, ViewportListener {
+    private static final String VIEWPORT_SURFACE_KEY = "voice_overlay";
     public static final String EXTRA_VOICE_PROFILE_ID = "extra_voice_profile_id";
     public static final String EXTRA_VOICE_ROOM_ID = "extra_voice_room_id";
 
@@ -89,16 +96,18 @@ public class VoiceOverlayService extends Service implements VoiceStateListener {
     public void onCreate() {
         super.onCreate();
         if (!Settings.canDrawOverlays(this)) {
+            Log.e("Overlay", "Cannot start. not permitted");
             stopSelf();
             return;
         }
         voiceManager = VoiceSessionManager.getInstance(this);
         repo = SessionRepository.getInstance(this);
         if (!voiceManager.isInVoiceRoom()) {
+            Log.e("Overlay", "Started but not in a room");
             stopSelf();
             return;
         }
-
+        Log.i("Overlay", "Started");
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         int cardWidthPx = dp(REMOTE_CARD_WIDTH_DP);
         int cardHeightPx = dp(CARD_HEIGHT_DP);
@@ -116,10 +125,12 @@ public class VoiceOverlayService extends Service implements VoiceStateListener {
         layoutParams.x = dp(16);
         layoutParams.y = dp(120);
 
+        ThemeManager.apply(this);
         buildOverlayView(cardWidthPx, cardHeightPx);
         windowManager.addView(rootContainer, layoutParams);
 
         voiceManager.addListener(this);
+        AppViewportState.getInstance().addListener(this);
         refreshContent();
     }
 
@@ -270,7 +281,12 @@ public class VoiceOverlayService extends Service implements VoiceStateListener {
         controlsBar.addView(btnOverlaySwitchCam, switchLp);
 
         ImageButton btnOverlayLeave = createOverlayActionButton(R.drawable.ic_leave_call, R.string.leave, 0xE68C1D18);
-        btnOverlayLeave.setOnClickListener(v -> voiceManager.leaveVoiceRoom());
+        btnOverlayLeave.setOnClickListener(v -> {
+            ProfileId activePid = voiceManager.getActiveProfileId();
+            if (activePid!=null) {
+                repo.dispatch(new SessionAction.LeaveRoom(activePid));
+            }
+        });
         LinearLayout.LayoutParams leaveLp = new LinearLayout.LayoutParams(0, btnHeightPx, 1f);
         controlsBar.addView(btnOverlayLeave, leaveLp);
 
@@ -346,20 +362,28 @@ public class VoiceOverlayService extends Service implements VoiceStateListener {
         }
         Intent intent = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(EXTRA_VOICE_PROFILE_ID, profileId.value())
+                .putExtra(EXTRA_VOICE_PROFILE_ID, profileId.toString())
                 .putExtra(EXTRA_VOICE_ROOM_ID, roomId.toString());
         startActivity(intent);
         stopSelf();
     }
 
     @Override
-    public void onVoiceSessionChanged() {
-        if (!voiceManager.isInVoiceRoom()) {
-            stopSelf();
-            return;
-        }
-        refreshContent();
+    public void onViewportChanged() {
+        handler.post(this::refreshContent);
     }
+
+    @Override
+    public void onVoiceSessionChanged() {
+        handler.post(() -> {
+            if (!voiceManager.isInVoiceRoom()) {
+                stopSelf();
+                return;
+            }
+            refreshContent();
+        });
+    }
+
 
     private void updateOverlayControls() {
         if (btnOverlayMic == null || btnOverlayCam == null || btnOverlaySwitchCam == null) {
@@ -441,11 +465,36 @@ public class VoiceOverlayService extends Service implements VoiceStateListener {
         if (rootContainer == null) {
             return;
         }
-        updateSelfCameraPane();
         ProfileId profileId = voiceManager.getActiveProfileId();
-        if (profileId == null) {
+        RoomId roomId = voiceManager.getActiveVoiceRoomId();
+        if (profileId == null || roomId == null) {
+            AppViewportState.getInstance().clearSurface(VIEWPORT_SURFACE_KEY);
             return;
         }
+
+        boolean lookingAtThisVoiceRoomInApp =
+                AppViewportState.getInstance().isVoiceRoomDisplayedInActivity(profileId, roomId);
+        if (lookingAtThisVoiceRoomInApp) {
+            AppViewportState.getInstance().clearSurface(VIEWPORT_SURFACE_KEY);
+            detachVideoTrack();
+            detachSelfVideoTrack();
+            if (rootContainer.getVisibility() != View.GONE) {
+                rootContainer.setVisibility(View.GONE);
+            }
+            return;
+        }
+
+        AppViewportState.getInstance().setSurfaceRoom(
+                VIEWPORT_SURFACE_KEY,
+                SurfaceKind.OVERLAY,
+                profileId,
+                roomId
+        );
+        if (rootContainer.getVisibility() != View.VISIBLE) {
+            rootContainer.setVisibility(View.VISIBLE);
+        }
+
+        updateSelfCameraPane();
 
 
         Profile profile = repo.findProfile(profileId);
@@ -522,6 +571,8 @@ public class VoiceOverlayService extends Service implements VoiceStateListener {
     @Override
     public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        AppViewportState.getInstance().removeListener(this);
+        AppViewportState.getInstance().clearSurface(VIEWPORT_SURFACE_KEY);
         if (voiceManager != null) {
             voiceManager.removeListener(this);
         }
@@ -556,6 +607,5 @@ public class VoiceOverlayService extends Service implements VoiceStateListener {
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
-
 
 }

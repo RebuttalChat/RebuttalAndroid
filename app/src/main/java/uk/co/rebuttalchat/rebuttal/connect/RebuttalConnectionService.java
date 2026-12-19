@@ -133,8 +133,12 @@ public final class RebuttalConnectionService extends Service {
                         vm.toggleWebcam();
                     }
                 }
-                case ACTION_VOICE_LEAVE -> vm.leaveVoiceRoom();
-            }
+                case ACTION_VOICE_LEAVE -> {
+                    ProfileId activePid = vm.getActiveProfileId();
+                    if (activePid != null) {
+                        repo.dispatch(new SessionAction.LeaveRoom(activePid));
+                    }
+                } }
         }
         return START_STICKY;
     }

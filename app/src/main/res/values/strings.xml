@@ -126,5 +126,12 @@
     <string name="app_settings">App Settings</string>
     <string name="switch_camera">Switch Camera</string>
     <string name="in_voice">In Voice Room</string>
+    <string name="empty">Empty</string>
+    <string name="join">Join</string>
+    <string name="watch_stream">Watch Stream</string>
+    <string name="you">You</string>
+    <string name="mic_on">Mic On</string>
+    <string name="muted">Muted</string>
+    <string name="voice_room_nameless">Voice Room</string>
 
 </resources>

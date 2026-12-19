@@ -160,4 +160,7 @@ public sealed interface SessionAction {
     }
 
     record SubmitWindowInput(@NonNull ProfileId profileId, @NonNull String windowId, @NonNull String inputId, @NonNull String value, @NonNull Map<String, String> allInputs) implements SessionAction {}
+
+    record JoinRoom(@NonNull ProfileId profileId, @NonNull RoomId roomId) implements SessionAction {}
+    record LeaveRoom(@NonNull ProfileId profileId) implements  SessionAction {}
 }

@@ -80,6 +80,10 @@
             android:name=".connect.RebuttalConnectionService"
             android:exported="false"
             android:foregroundServiceType="remoteMessaging|microphone|camera" />
+        <service
+            android:name=".voice.VoiceOverlayService"
+            android:exported="false"
+            />
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -12,6 +12,7 @@ import androidx.activity.EdgeToEdge;
 import androidx.activity.SystemBarStyle;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.IntentCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
@@ -39,6 +40,8 @@ import uk.co.rebuttalchat.rebuttal.databinding.ActivityMainBinding;
 import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeFamily;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
+import uk.co.rebuttalchat.rebuttal.ui.RoomListAdapter;
+import uk.co.rebuttalchat.rebuttal.ui.UserListAdapter;
 
 public class MainActivity extends AppCompatActivity implements SessionEventListener {
     private ActivityMainBinding binding;
@@ -54,6 +57,10 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
 
     private boolean isSignUpMode = false;
     private boolean isTwoFactorStep = false;
+
+    private RoomListAdapter roomAdapter;
+    private UserListAdapter userAdapter;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         ThemeManager.apply(this);
@@ -99,6 +106,19 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             return false;
         });
 
+        /* Room list */
+        roomAdapter = new RoomListAdapter(room -> {
+            binding.drawerLayout.closeDrawer(GravityCompat.START);
+            openRoom(room);
+        });
+        binding.rvRooms.setAdapter(roomAdapter);
+
+        /* User list */
+        userAdapter = new UserListAdapter(user -> {
+            binding.drawerLayout.closeDrawer(GravityCompat.END);
+        });
+        binding.rvUsers.setAdapter(userAdapter);
+
         binding.tvServerName.setText(activeProfile.serverName);
         binding.topAppBar.setTitle(activeProfile.serverName);
         binding.tvConnectServerName.setText(activeProfile.serverName);
@@ -133,13 +153,14 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         });
         binding.btnServerSettings.setOnClickListener(v -> {
             binding.drawerLayout.closeDrawer(GravityCompat.END);
-            if (activeProfile!=null){
+            if (activeProfile != null) {
                 startActivity(ServerSettingsActivity.newIntent(MainActivity.this, activeProfile.profileId));
             }
         });
 
         setupAuthForm();
 
+        consumeLaunchExtras(getIntent());
 
     }
 
@@ -260,6 +281,8 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             updateDisconnectedBanner();
         } else if (event instanceof SessionEvent.StateUpdated su) {
             SessionState state = su.state();
+            roomAdapter.submitList(state.rooms);
+            userAdapter.submitList(state.users);
 
             boolean canShowRooms = repo.getPhase(activeProfile.profileId) == ConnectionPhase.CONNECTED_V1
                     || activeProfile.authState == Profile.AuthState.AUTHENTICATED;
@@ -287,6 +310,7 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             }
         }
     }
+
     private void updateDisconnectedBanner() {
         if (binding == null || activeProfile == null) return;
         ProfileId pid = activeProfile.profileId;
@@ -301,16 +325,19 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             binding.bannerDisconnected.setVisibility(View.GONE);
         }
     }
+
     private void showPreLoginState() {
         binding.scrollPreLogin.setVisibility(View.VISIBLE);
         binding.emptyCenterPlaceholder.setVisibility(View.GONE);
     }
+
     private void showPostLoginState() {
         binding.scrollPreLogin.setVisibility(View.GONE);
         boolean hasSelectedRoom = repo.getSessionState().viewingRoomId != null;
         binding.emptyCenterPlaceholder.setVisibility(hasSelectedRoom ? View.GONE : View.VISIBLE);
         binding.roomFragmentContainer.setVisibility(hasSelectedRoom ? View.VISIBLE : View.GONE);
     }
+
     private void updateAuthFormVisibility() {
         binding.tilAuth2fa.setVisibility(isTwoFactorStep ? View.VISIBLE : View.GONE);
         binding.tilAuthUsername.setVisibility(!isTwoFactorStep && isSignUpMode ? View.VISIBLE : View.GONE);
@@ -333,6 +360,7 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         binding.cardWsError.setVisibility(View.VISIBLE);
         binding.tvWsError.setText(message);
     }
+
     private static String describeCloseCode(int code, String reason) {
         String label = switch (code) {
             case 1000 -> "Normal closure";
@@ -379,6 +407,7 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         binding.cardWsError.setVisibility(View.GONE);
         updateAuthFormVisibility();
     }
+
     private void setupAuthForm() {
         applyProfileAuthDefaults(activeProfile);
         isSignUpMode = activeProfile.startInSignUp;
@@ -432,8 +461,87 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
 
         });
     }
+
     private static String textOf(TextInputEditText et) {
         return et.getText() == null ? "" : et.getText().toString().trim();
     }
+
+    private void consumeLaunchExtras(Intent intent) {
+        if (intent == null) return;
+
+        String rawProfileId = intent.getStringExtra(ShareTargetActivity.EXTRA_SHARE_PROFILE_ID);
+        if (rawProfileId == null) {
+            rawProfileId = intent.getStringExtra("profile_id");
+        }
+
+        String rawRoomId = intent.getStringExtra(ShareTargetActivity.EXTRA_SHARE_ROOM_ID);
+        if (rawRoomId == null) {
+            rawRoomId = intent.getStringExtra("room_id");
+        }
+
+        Uri imageUri = IntentCompat.getParcelableExtra(
+                intent, ShareTargetActivity.EXTRA_SHARE_IMAGE_URI, Uri.class);
+
+
+        intent.removeExtra(ShareTargetActivity.EXTRA_SHARE_PROFILE_ID);
+        intent.removeExtra(ShareTargetActivity.EXTRA_SHARE_ROOM_ID);
+        intent.removeExtra(ShareTargetActivity.EXTRA_SHARE_IMAGE_URI);
+        intent.removeExtra("profile_id");
+        intent.removeExtra("room_id");
+
+        ProfileId profileId = null;
+        if (rawProfileId != null) {
+            try {
+                profileId = ProfileId.parse(rawProfileId);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        RoomId roomId = null;
+        if (rawRoomId != null) {
+            try {
+                roomId = RoomId.parse(rawRoomId);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+
+        if (profileId == null && roomId == null && imageUri == null) return;
+
+        if (roomId != null) {
+            pendingDestinationRoomId = roomId;
+        }
+        if (imageUri != null) {
+            pendingSharedImageUri = imageUri;
+        }
+
+        Profile target = profileId != null ? repo.findProfile(profileId) : activeProfile;
+        if (target == null) return;
+
+        boolean switchingProfile = activeProfile == null || !activeProfile.profileId.equals(target.profileId);
+        if (switchingProfile) {
+            activeProfile = target;
+            profileStore.saveAndActivate(target);
+            applyProfileAuthDefaults(target);
+
+            Fragment existing =
+                    getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
+            if (existing != null) {
+                getSupportFragmentManager().beginTransaction().remove(existing).commitNow();
+            }
+            binding.roomFragmentContainer.setVisibility(View.GONE);
+            binding.emptyCenterPlaceholder.setVisibility(View.VISIBLE);
+            binding.emptyCenterPlaceholder.setText(R.string.connecting);
+            binding.topAppBar.setTitle(target.serverName != null ? target.serverName : target.authority);
+
+            repo.switchProfile(target);
+        } else if (repo.getPhase(target.profileId) == ConnectionPhase.CONNECTED_V1
+                && pendingDestinationRoomId != null) {
+            V1SharedRoom targetRoom =
+                    repo.getSessionState(target.profileId).findRoom(pendingDestinationRoomId);
+            if (targetRoom != null) {
+                applyPendingDestination(targetRoom);
+            }
+        }
+    }
+
 
 }

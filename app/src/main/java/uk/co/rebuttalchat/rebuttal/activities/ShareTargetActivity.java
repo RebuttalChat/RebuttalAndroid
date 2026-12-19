@@ -11,6 +11,9 @@ import androidx.core.view.WindowInsetsCompat;
 import uk.co.rebuttalchat.rebuttal.R;
 
 public class ShareTargetActivity extends AppCompatActivity {
+    public static final String EXTRA_SHARE_PROFILE_ID = "extra_share_profile_id";
+    public static final String EXTRA_SHARE_ROOM_ID = "extra_share_room_id";
+    public static final String EXTRA_SHARE_IMAGE_URI = "extra_share_image_uri";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

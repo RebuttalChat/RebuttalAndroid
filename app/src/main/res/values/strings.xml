@@ -73,5 +73,10 @@
     <string name="server">Server</string>
     <string name="connect">Connect</string>
     <string name="scan_qr_code">Scan QR Code</string>
+    <string name="log_in_arrow">Enter 2FA Code</string>
+    <string name="back_to_login">Back to Login</string>
+    <string name="sign_up_arrow"><![CDATA[< Sign Up]]></string>
+    <string name="verify_2fa_code">Verify with 2FA</string>
+    <string name="loading_rooms">Loading...</string>
 
 </resources>

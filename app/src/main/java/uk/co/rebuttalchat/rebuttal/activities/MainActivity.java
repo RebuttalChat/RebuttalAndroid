@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.activity.EdgeToEdge;
@@ -18,14 +19,22 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.google.android.material.textfield.TextInputEditText;
+
 import uk.co.rebuttalchat.java.protocol.RoomId;
+import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
+import uk.co.rebuttalchat.java.protocol.V1SharedRoomType;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
 import uk.co.rebuttalchat.rebuttal.R;
+import uk.co.rebuttalchat.rebuttal.connect.ConnectionPhase;
+import uk.co.rebuttalchat.rebuttal.connect.PendingActionOutbox;
 import uk.co.rebuttalchat.rebuttal.connect.Profile;
 import uk.co.rebuttalchat.rebuttal.connect.ProfileStore;
+import uk.co.rebuttalchat.rebuttal.connect.SessionAction;
 import uk.co.rebuttalchat.rebuttal.connect.SessionEvent;
 import uk.co.rebuttalchat.rebuttal.connect.SessionEventListener;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
+import uk.co.rebuttalchat.rebuttal.connect.SessionState;
 import uk.co.rebuttalchat.rebuttal.databinding.ActivityMainBinding;
 import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeFamily;
@@ -41,6 +50,10 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
 
     private RoomId pendingDestinationRoomId;
     private Uri pendingSharedImageUri;
+
+
+    private boolean isSignUpMode = false;
+    private boolean isTwoFactorStep = false;
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         ThemeManager.apply(this);
@@ -125,6 +138,9 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             }
         });
 
+        setupAuthForm();
+
+
     }
 
     private void applySystemBarInsets() {
@@ -163,6 +179,9 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
     protected void onStart() {
         super.onStart();
         repo.addListener(this);
+        ProfileId pid = activeProfile.profileId;
+        onSessionEvent(new SessionEvent.PhaseChanged(pid, repo.getPhase(), repo.getLastStatusDetail()));
+        onSessionEvent(new SessionEvent.StateUpdated(pid, repo.getSessionState()));
     }
 
 
@@ -172,13 +191,160 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         super.onStop();
     }
 
-    @Override
-    public void onSessionEvent(@NonNull SessionEvent event) {
-        if (binding == null || activeProfile == null) {
+    public void onSessionEvent(SessionEvent event) {
+        if (binding == null || activeProfile == null) return;
+        ProfileId eventPid = event.profileId();
+
+        if (event instanceof SessionEvent.CustomWindowOpened opened) {
+            // TODO
             return;
         }
-        ProfileId eventPid = event.profileId();
-        // TODO
+        if (event instanceof SessionEvent.CustomWindowClosed closed) {
+            // TODO
+            return;
+        }
+
+        if (!eventPid.equals(activeProfile.profileId)) return;
+
+        if (event instanceof SessionEvent.PhaseChanged pc) {
+            Profile fresh = repo.findProfile(eventPid);
+            if (fresh != null) activeProfile = fresh;
+
+            binding.tvServerName.setText(activeProfile.serverName);
+            binding.tvConnectServerName.setText(activeProfile.serverName);
+            if (activeProfile.serverMotd != null) {
+                binding.tvConnectMotd.setText(activeProfile.serverMotd);
+            }
+            binding.tvConnectStatus.setText(pc.statusDetail());
+
+            boolean isAuthenticatedSession = (activeProfile.authState == Profile.AuthState.AUTHENTICATED);
+
+            switch (pc.phase()) {
+                case CONNECTING_SOCKET, AUTHENTICATING -> {
+                    if (isAuthenticatedSession) {
+                        showPostLoginState();
+                    } else {
+                        showPreLoginState();
+                        binding.btnAuthSubmit.setEnabled(false);
+                    }
+                }
+                case AWAITING_CREDENTIALS -> {
+                    showPreLoginState();
+                    isSignUpMode = activeProfile.startInSignUp;
+                    isTwoFactorStep = false;
+                    updateAuthFormVisibility();
+                    binding.btnAuthSubmit.setEnabled(true);
+                }
+                case TWO_FACTOR_REQUIRED -> {
+                    showPreLoginState();
+                    isTwoFactorStep = true;
+                    updateAuthFormVisibility();
+                    binding.btnAuthSubmit.setEnabled(true);
+                }
+                case CONNECTED_V1 -> {
+                    binding.cardWsError.setVisibility(View.GONE);
+                    binding.emptyCenterPlaceholder.setText(R.string.loading_rooms);
+                    showPostLoginState();
+                }
+                case DISCONNECTED -> {
+                    if (isAuthenticatedSession) {
+                        showPostLoginState();
+                    } else {
+                        showPreLoginState();
+                        binding.btnAuthSubmit.setEnabled(false);
+                    }
+                }
+            }
+            updateDisconnectedBanner();
+        } else if (event instanceof SessionEvent.PendingActionsChanged) {
+            updateDisconnectedBanner();
+        } else if (event instanceof SessionEvent.StateUpdated su) {
+            SessionState state = su.state();
+
+            boolean canShowRooms = repo.getPhase(activeProfile.profileId) == ConnectionPhase.CONNECTED_V1
+                    || activeProfile.authState == Profile.AuthState.AUTHENTICATED;
+
+            if (canShowRooms) {
+                if (pendingDestinationRoomId != null) {
+                    V1SharedRoom targetRoom = state.findRoom(pendingDestinationRoomId);
+                    if (targetRoom != null) {
+                        applyPendingDestination(targetRoom);
+                        return;
+                    }
+                }
+
+            }
+        } else if (event instanceof SessionEvent.ConnectionError err) {
+            if (err.error() != null) {
+                showWsError("Server error: " + err.error());
+            } else if (err.closeCode() != null) {
+                String desc = describeCloseCode(err.closeCode(), err.closeReason());
+                if (binding.cardWsError.getVisibility() == View.VISIBLE) {
+                    binding.tvWsError.setText(binding.tvWsError.getText() + "\n" + desc);
+                } else {
+                    showWsError(desc);
+                }
+            }
+        }
+    }
+    private void updateDisconnectedBanner() {
+        if (binding == null || activeProfile == null) return;
+        ProfileId pid = activeProfile.profileId;
+        boolean isAuthed = activeProfile.authState == Profile.AuthState.AUTHENTICATED;
+        boolean isConnected = repo.getPhase(activeProfile.profileId) == ConnectionPhase.CONNECTED_V1;
+        int pendingCount = new PendingActionOutbox(this).getCount(pid);
+
+        if (isAuthed && (!isConnected || pendingCount > 0)) {
+            binding.bannerDisconnected.setVisibility(View.VISIBLE);
+            binding.tvPendingActionsBadge.setText(pendingCount > 0 ? (pendingCount + " pending") : "");
+        } else {
+            binding.bannerDisconnected.setVisibility(View.GONE);
+        }
+    }
+    private void showPreLoginState() {
+        binding.scrollPreLogin.setVisibility(View.VISIBLE);
+        binding.emptyCenterPlaceholder.setVisibility(View.GONE);
+    }
+    private void showPostLoginState() {
+        binding.scrollPreLogin.setVisibility(View.GONE);
+        boolean hasSelectedRoom = repo.getSessionState().viewingRoomId != null;
+        binding.emptyCenterPlaceholder.setVisibility(hasSelectedRoom ? View.GONE : View.VISIBLE);
+        binding.roomFragmentContainer.setVisibility(hasSelectedRoom ? View.VISIBLE : View.GONE);
+    }
+    private void updateAuthFormVisibility() {
+        binding.tilAuth2fa.setVisibility(isTwoFactorStep ? View.VISIBLE : View.GONE);
+        binding.tilAuthUsername.setVisibility(!isTwoFactorStep && isSignUpMode ? View.VISIBLE : View.GONE);
+        binding.tilAuthInvite.setVisibility(!isTwoFactorStep && isSignUpMode ? View.VISIBLE : View.GONE);
+        binding.tilAuthEmail.setVisibility(!isTwoFactorStep ? View.VISIBLE : View.GONE);
+        binding.tilAuthPassword.setVisibility(!isTwoFactorStep ? View.VISIBLE : View.GONE);
+        if (isTwoFactorStep) {
+            binding.btnAuthSubmit.setText(R.string.verify_2fa_code);
+            binding.btnAuthToggleMode.setText(R.string.back_to_login);
+        } else if (isSignUpMode) {
+            binding.btnAuthSubmit.setText(R.string.sign_up);
+            binding.btnAuthToggleMode.setText(R.string.log_in_arrow);
+        } else {
+            binding.btnAuthSubmit.setText(R.string.log_in);
+            binding.btnAuthToggleMode.setText(R.string.sign_up_arrow);
+        }
+    }
+
+    private void showWsError(String message) {
+        binding.cardWsError.setVisibility(View.VISIBLE);
+        binding.tvWsError.setText(message);
+    }
+    private static String describeCloseCode(int code, String reason) {
+        String label = switch (code) {
+            case 1000 -> "Normal closure";
+            case 3001 -> "Invalid protocol packet";
+            case 3002 -> "Authentication error";
+            case 3003 -> "Session replaced";
+            case 3004 -> "Session revoked";
+            case 3005 -> "Server error";
+            default -> "Socket closed";
+        };
+        String suffix = (reason != null && !reason.isEmpty()) ? (": " + reason) : "";
+        return "Close " + code + " (" + label + ")" + suffix;
     }
 
     @Override
@@ -186,5 +352,88 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         super.onDestroy();
     }
 
+    private void applyPendingDestination(V1SharedRoom targetRoom) {
+        Uri uri = pendingSharedImageUri;
+        pendingDestinationRoomId = null;
+        pendingSharedImageUri = null;
+
+        openRoom(targetRoom);
+        // TODO Image share forwarding
+    }
+
+    private void openRoom(V1SharedRoom room) {
+        ProfileId boundProfileId = activeProfile.profileId;
+        binding.topAppBar.setTitle(room.name());
+        repo.setViewingRoom(boundProfileId, room.id());
+
+        binding.emptyCenterPlaceholder.setVisibility(View.GONE);
+        binding.roomFragmentContainer.setVisibility(View.VISIBLE);
+        binding.drawerLayout.closeDrawer(GravityCompat.START);
+        // TODO Replace center
+    }
+
+    private void applyProfileAuthDefaults(Profile profile) {
+        isSignUpMode = profile.startInSignUp;
+        isTwoFactorStep = false;
+        binding.etAuthInvite.setText(profile.pendingInviteCode != null ? profile.pendingInviteCode : "");
+        binding.cardWsError.setVisibility(View.GONE);
+        updateAuthFormVisibility();
+    }
+    private void setupAuthForm() {
+        applyProfileAuthDefaults(activeProfile);
+        isSignUpMode = activeProfile.startInSignUp;
+        if (activeProfile.pendingInviteCode != null) {
+            binding.etAuthInvite.setText(activeProfile.pendingInviteCode);
+        }
+        updateAuthFormVisibility();
+
+        binding.btnAuthToggleMode.setOnClickListener(v -> {
+            isTwoFactorStep = false;
+            isSignUpMode = !isSignUpMode;
+            updateAuthFormVisibility();
+        });
+
+        binding.btnAuthSubmit.setOnClickListener(v -> {
+            binding.cardWsError.setVisibility(View.GONE);
+            binding.tilAuthEmail.setError(null);
+            binding.tilAuthPassword.setError(null);
+
+            ProfileId pid = activeProfile.profileId;
+            if (isTwoFactorStep) {
+                String code = textOf(binding.etAuth2fa);
+                if (code.isEmpty()) {
+                    binding.tilAuthEmail.setError("2FA is required");
+                    return;
+                }
+                repo.dispatch(new SessionAction.SubmitTwoFactor(pid, code));
+                return;
+            }
+
+            String email = textOf(binding.etAuthEmail);
+            String password = textOf(binding.etAuthPassword);
+            if (email.isEmpty()) {
+                binding.tilAuthEmail.setError("Email is required");
+                return;
+            }
+            if (password.length() < 10) {
+                binding.tilAuthPassword.setError("Password must be at least 10 characters");
+                return;
+            }
+            if (isSignUpMode) {
+                String userName = textOf(binding.etAuthUsername);
+                if (userName.isEmpty()) {
+                    binding.tilAuthPassword.setError("Display name is required");
+                    return;
+                }
+                repo.dispatch(new SessionAction.Signup(pid, userName, email, password, textOf(binding.etAuthInvite)));
+            } else {
+                repo.dispatch(new SessionAction.Login(pid, email, password));
+            }
+
+        });
+    }
+    private static String textOf(TextInputEditText et) {
+        return et.getText() == null ? "" : et.getText().toString().trim();
+    }
 
 }

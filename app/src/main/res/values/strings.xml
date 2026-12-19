@@ -124,5 +124,7 @@
     <string name="_1080p">1080p</string>
     <string name="maximum_frame_rate">Maximum Frame Rate</string>
     <string name="app_settings">App Settings</string>
+    <string name="switch_camera">Switch Camera</string>
+    <string name="in_voice">In Voice Room</string>
 
 </resources>

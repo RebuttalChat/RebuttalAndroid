@@ -1,15 +1,114 @@
 package uk.co.rebuttalchat.rebuttal.voice;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.AudioManager;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 
+import org.json.JSONObject;
+import org.webrtc.AudioSource;
+import org.webrtc.AudioTrack;
+import org.webrtc.Camera2Enumerator;
+import org.webrtc.CameraEnumerationAndroid;
+import org.webrtc.CameraVideoCapturer;
+import org.webrtc.DataChannel;
+import org.webrtc.DefaultVideoDecoderFactory;
+import org.webrtc.DefaultVideoEncoderFactory;
+import org.webrtc.EglBase;
+import org.webrtc.IceCandidate;
+import org.webrtc.MediaConstraints;
+import org.webrtc.MediaStream;
+import org.webrtc.MediaStreamTrack;
+import org.webrtc.PeerConnection;
+import org.webrtc.PeerConnectionFactory;
+import org.webrtc.RtpReceiver;
+import org.webrtc.RtpTransceiver;
+import org.webrtc.SessionDescription;
+import org.webrtc.SurfaceTextureHelper;
+import org.webrtc.VideoSource;
+import org.webrtc.VideoTrack;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import uk.co.rebuttalchat.java.protocol.PeerId;
+import uk.co.rebuttalchat.java.protocol.RoomId;
+import uk.co.rebuttalchat.java.protocol.UserId;
+import uk.co.rebuttalchat.java.protocol.V1CtsLeaveRoom;
+import uk.co.rebuttalchat.java.protocol.V1CtsPeerDeviceState;
+import uk.co.rebuttalchat.java.protocol.V1CtsPeerVideo;
+import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
+import uk.co.rebuttalchat.java.protocol.V1SharedUser;
+import uk.co.rebuttalchat.java.protocol.V1StcJoinRoom;
+import uk.co.rebuttalchat.java.protocol.V1StcLeaveRoom;
 import uk.co.rebuttalchat.java.protocol.V1StcPacket;
+import uk.co.rebuttalchat.java.protocol.V1StcPeerDeviceState;
+import uk.co.rebuttalchat.java.protocol.V1StcPeerVideo;
+import uk.co.rebuttalchat.java.protocol.V1StcServerMute;
+import uk.co.rebuttalchat.java.protocol.V1StcUpdateRooms;
+import uk.co.rebuttalchat.java.protocol.V1StcUpdateUsers;
+import uk.co.rebuttalchat.java.protocol.V1StcVoiceSessionEnded;
+import uk.co.rebuttalchat.java.protocol.V1StcVoiceSessionStarted;
+import uk.co.rebuttalchat.rebuttal.NotificationHelper;
+import uk.co.rebuttalchat.rebuttal.ProfileId;
+import uk.co.rebuttalchat.rebuttal.connect.ConnectionPhase;
 import uk.co.rebuttalchat.rebuttal.connect.Profile;
+import uk.co.rebuttalchat.rebuttal.connect.RebuttalConnectionService;
+import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
+import uk.co.rebuttalchat.rebuttal.connect.SessionState;
+import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 
 public final class VoiceSessionManager {
     private final Context appContext;
     private static volatile VoiceSessionManager instance;
+    private static final Object WEBRTC_INIT_LOCK = new Object();
+    private static volatile boolean webRtcGlobalsInitialized = false;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final CopyOnWriteArrayList<VoiceStateListener> listeners = new CopyOnWriteArrayList<>();
+
+    private volatile ProfileId activeProfileId;
+    private volatile RoomId activeVoiceRoomId;
+    private volatile boolean sessionJoined = false;
+    private volatile PeerId localPeerId;
+
+    private boolean localMicEnabled = true;
+    private boolean localWebcamEnabled = false;
+    private boolean localServerMuted = false;
+    private boolean isUsingFrontCamera = true;
+
+    @Nullable
+    private PeerId lastSpokenPeerId;
+    @Nullable private PeerId lastWebcamSpeakerPeerId;
+
+    private final Map<PeerId, PeerMediaState> peerStates = new ConcurrentHashMap<>();
+    private final Map<PeerId, PeerSession> peerConnections = new ConcurrentHashMap<>();
+    private final Set<UserId> suppressedUsers = ConcurrentHashMap.newKeySet();
+
+    @Nullable private EglBase rootEglBase;
+    @Nullable private PeerConnectionFactory factory;
+    @Nullable private AudioSource localAudioSource;
+    @Nullable private AudioTrack localAudioTrack;
+    @Nullable private SurfaceTextureHelper surfaceTextureHelper;
+    @Nullable private CameraVideoCapturer videoCapturer;
+    @Nullable private VideoSource localVideoSource;
+    @Nullable private VideoTrack localVideoTrack;
+    @Nullable private VideoTrack localSlidesVideoTrack;
+    @Nullable private BackgroundBlurSW cpuBlurProcessor;
+    @Nullable private BackgroundBlurGL glBlurProcessor;
+
+
 
     public static VoiceSessionManager getInstance(Context context) {
        if (instance == null) {
@@ -26,39 +125,1027 @@ public final class VoiceSessionManager {
     }
 
 
-    public void toggleMic() {
-        // TODO
+    public synchronized void toggleMic() {
+        if (!isSessionJoined() || activeProfileId == null) {
+            return;
+        }
+        localMicEnabled = !localMicEnabled;
+        boolean effectiveTalking = localMicEnabled && !localServerMuted;
+        if (localAudioTrack != null) {
+            localAudioTrack.setEnabled(effectiveTalking);
+        }
+        SessionRepository.getInstance(appContext).sendVoicePacket(
+                activeProfileId,
+                V1CtsPeerDeviceState.builder()
+                        .audio(localMicEnabled)
+                        .talking(effectiveTalking)
+                        .build()
+        );
+
+        notifyListeners();
     }
 
-    public boolean isLocalWebcamEnabled() {
-        return false; // TODO
+    public synchronized void toggleWebcam() {
+        if (!isSessionJoined() || activeProfileId == null) {
+            return;
+        }
+        localWebcamEnabled = !localWebcamEnabled;
+        if (localWebcamEnabled) {
+            startCameraCapture();
+        } else {
+            stopCameraCapture();
+        }
+        if (localVideoTrack != null) {
+            localVideoTrack.setEnabled(localWebcamEnabled);
+        }
+        for (PeerSession ps : peerConnections.values()) {
+            if (ps.isImpolite) {
+                createAndSendOffer(ps);
+            } else {
+                sendPeerVideo(ps.remotePeerId, jsonObj("renegotiate", "main"));
+            }
+        }
+        syncServiceForegroundState();
+        SessionRepository.getInstance(appContext).sendVoicePacket(
+                activeProfileId,
+                V1CtsPeerDeviceState.builder()
+                        .webcam(localWebcamEnabled)
+                        .build()
+        );
+
+        notifyListeners();
     }
 
-    public void toggleWebcam() {
-        // TODO
+    public synchronized void switchCamera() {
+        if (videoCapturer == null) {
+            return;
+        }
+        videoCapturer.switchCamera(new CameraVideoCapturer.CameraSwitchHandler() {
+            @Override
+            public void onCameraSwitchDone(boolean isFront) {
+                isUsingFrontCamera = isFront;
+                notifyListeners();
+            }
+
+            @Override
+            public void onCameraSwitchError(String errorDescription) {}
+        });
+    }
+    @Nullable public ProfileId getActiveProfileId() { return activeProfileId; }
+    @Nullable public RoomId getActiveVoiceRoomId() { return activeVoiceRoomId; }
+    @Nullable public PeerId getLocalPeerId() { return localPeerId; }
+    @Nullable public VideoTrack getLocalVideoTrack() { return localVideoTrack; }
+    public List<PeerMediaState> getRemotePeerStates() {
+        return new ArrayList<>(peerStates.values());
     }
 
-    public void leaveVoiceRoom() {
-        // TODO
+    public boolean isLocalMicEnabled() { return localMicEnabled; }
+    public boolean isLocalWebcamEnabled() { return localWebcamEnabled; }
+    public boolean isLocalServerMuted() { return localServerMuted; }
+    public boolean isUsingFrontCamera() { return isUsingFrontCamera; }
+
+
+    public synchronized void leaveVoiceRoom() {
+        ProfileId prevProfileId = this.activeProfileId;
+        RoomId prevRoomId = this.activeVoiceRoomId;
+
+        if (prevProfileId != null && prevRoomId != null) {
+            SessionRepository repo = SessionRepository.getInstance(appContext);
+            if (repo.getPhase(prevProfileId) == ConnectionPhase.CONNECTED_V1) {
+                repo.sendVoicePacket(prevProfileId, V1CtsLeaveRoom.builder().build());
+            }
+        }
+
+        teardownInternal();
+        notifyListeners();
     }
 
-    public void onProfileDisconnected(@NonNull Profile profile) {
-        // TODO
+
+    public synchronized void onProfileDisconnected(@Nullable Profile profile) {
+        if (profile == null || activeProfileId == null) {
+            return;
+        }
+        if (profile.profileId.equals(activeProfileId)) {
+            teardownInternal();
+            notifyListeners();
+        }
     }
 
-    public void onPacketFromProfile(Profile profile, V1StcPacket packet) {
-        // TODO
+    public synchronized void onPacketFromProfile(Profile sourceProfile, V1StcPacket packet) {
+        if (sourceProfile == null || !sourceProfile.profileId.equals(activeProfileId)) {
+            return;
+        }
+        if (activeVoiceRoomId == null) {
+            return;
+        }
+        if (packet instanceof V1StcVoiceSessionStarted started && started.roomId().equals(activeVoiceRoomId)) {
+            handleSessionStarted(sourceProfile);
+        } else if (packet instanceof V1StcVoiceSessionEnded ended && ended.roomId().equals(activeVoiceRoomId)) {
+            teardownInternal();
+            notifyListeners();
+        } else if (packet instanceof V1StcJoinRoom joined && joined.roomId().equals(activeVoiceRoomId)) {
+            if (!joined.peerId().equals(localPeerId)) {
+                peerStates.computeIfAbsent(joined.peerId(), PeerMediaState::new);
+                if (sessionJoined) {
+                    ensurePeerConnection(joined.peerId());
+                }
+                notifyListeners();
+            }
+        } else if (packet instanceof V1StcLeaveRoom left && left.roomId().equals(activeVoiceRoomId)) {
+            if (left.peerId().equals(localPeerId)) {
+                teardownInternal();
+            } else {
+                removePeer(left.peerId());
+            }
+            notifyListeners();
+        } else if (packet instanceof V1StcPeerDeviceState pds) {
+            if (!pds.peerId().equals(localPeerId)) {
+                PeerMediaState pms = peerStates.computeIfAbsent(pds.peerId(), PeerMediaState::new);
+                pms.webcam = Boolean.TRUE.equals(pds.webcam());
+                pms.audio = Boolean.TRUE.equals(pds.audio());
+                pms.livestream = pds.livestream();
+                pms.talking = Boolean.TRUE.equals(pds.talking());
+                if (pms.livestream == null) {
+                    pms.watchingLivestream = false;
+                }
+                if (pms.talking) {
+                    lastSpokenPeerId = pds.peerId();
+                    if (pms.webcam) {
+                        lastWebcamSpeakerPeerId = pds.peerId();
+                    }
+                }
+                notifyListeners();
+            }
+        } else if (packet instanceof V1StcPeerVideo pv) {
+            handleIncomingPeerVideo(pv);
+        } else if (packet instanceof V1StcUpdateUsers uu) {
+            suppressedUsers.clear();
+            for (V1SharedUser u : uu.userList()) {
+                if (Boolean.TRUE.equals(u.suppress())) {
+                    suppressedUsers.add(u.id());
+                }
+            }
+            applySuppressFlags(sourceProfile.profileId);
+            notifyListeners();
+        } else if (packet instanceof V1StcServerMute sm) {
+            if (Boolean.TRUE.equals(sm.message())) {
+                suppressedUsers.add(sm.userId());
+            } else {
+                suppressedUsers.remove(sm.userId());
+            }
+            applySuppressFlags(sourceProfile.profileId);
+            notifyListeners();
+        } else if (packet instanceof V1StcUpdateRooms ur && sessionJoined) {
+            V1SharedRoom room = null;
+            for (V1SharedRoom r : ur.roomList()) {
+                if (r.id().equals(activeVoiceRoomId)) {
+                    room = r;
+                    break;
+                }
+            }
+            if (room == null) {
+                teardownInternal();
+                notifyListeners();
+            } else {
+                syncPeersFromRoom(room);
+            }
+        }
     }
 
     public void notifyPreviewSettingsChanged() {
-        // TODO
+        notifyListeners();
     }
 
-    public void updateBlurSettings(boolean enabled, boolean hardware) {
-        // TODO
+    public synchronized void updateBlurSettings(boolean blurEnabled, boolean hardwareBlur) {
+        if (cpuBlurProcessor != null) {
+            cpuBlurProcessor.setBlurEnabled(blurEnabled && !hardwareBlur);
+        }
+        if (glBlurProcessor != null) {
+            glBlurProcessor.setBlurEnabled(blurEnabled && hardwareBlur);
+        }
+        if (localVideoSource != null && cpuBlurProcessor != null && glBlurProcessor != null) {
+            localVideoSource.setVideoProcessor(hardwareBlur ? glBlurProcessor : cpuBlurProcessor);
+        }
     }
 
-    public void restartCameraCaptureIfActive() {
-        // TODO
+
+    public synchronized void restartCameraCaptureIfActive() {
+        if (!isSessionJoined() || !localWebcamEnabled) {
+            return;
+        }
+        stopCameraCapture();
+        startCameraCapture();
+        if (localVideoTrack != null) {
+            localVideoTrack.setEnabled(localWebcamEnabled);
+        }
+        notifyListeners();
     }
+
+    public boolean isSessionJoined() {
+        return isInVoiceRoom() && sessionJoined;
+    }
+
+    public boolean isInVoiceRoom() {
+        return activeProfileId != null && activeVoiceRoomId != null;
+    }
+
+    private void notifyListeners() {
+        mainHandler.post(() -> {
+            syncServiceForegroundState();
+            for (VoiceStateListener l : listeners) {
+                l.onVoiceSessionChanged();
+            }
+        });
+    }
+
+    private void startCameraCapture() {
+        if (factory == null || localVideoSource == null || surfaceTextureHelper == null) {
+            initPersistentLocalVideoTrack();
+        }
+        if (videoCapturer != null || localVideoSource == null || surfaceTextureHelper == null) {
+            return;
+        }
+        ClientPreferences prefs = new ClientPreferences(appContext);
+
+        Camera2Enumerator enumerator = new Camera2Enumerator(appContext);
+        String chosenDevice = null;
+        for (String name : enumerator.getDeviceNames()) {
+            if (enumerator.isFrontFacing(name)) {
+                chosenDevice = name;
+                isUsingFrontCamera = true;
+                break;
+            }
+        }
+        if (chosenDevice == null && enumerator.getDeviceNames().length > 0) {
+            chosenDevice = enumerator.getDeviceNames()[0];
+            isUsingFrontCamera = enumerator.isFrontFacing(chosenDevice);
+        }
+
+        if (chosenDevice == null) {
+            localWebcamEnabled = false;
+            return;
+        }
+        videoCapturer = enumerator.createCapturer(chosenDevice, null);
+        if (videoCapturer == null) {
+            localWebcamEnabled = false;
+            return;
+        }
+
+        int shortSideLimit = prefs.getStreamMaxResolution();
+        int longSideLimit = shortSideLimit >= 1080 ? 1920 : (shortSideLimit >= 720 ? 1280 : 640);
+
+        int bestWidth = longSideLimit;
+        int bestHeight = shortSideLimit;
+        int bestArea = -1;
+
+        List<CameraEnumerationAndroid.CaptureFormat> formats =
+                enumerator.getSupportedFormats(chosenDevice);
+        if (formats != null) {
+            for (org.webrtc.CameraEnumerationAndroid.CaptureFormat fmt : formats) {
+                int fmtShort = Math.min(fmt.width, fmt.height);
+                int fmtLong = Math.max(fmt.width, fmt.height);
+                if (fmtShort <= shortSideLimit && fmtLong <= longSideLimit) {
+                    int area = fmt.width * fmt.height;
+                    if (area > bestArea) {
+                        bestArea = area;
+                        bestWidth = fmt.width;
+                        bestHeight = fmt.height;
+                    }
+                }
+            }
+        }
+        int fps = Math.max(1, prefs.getStreamMaxFps());
+
+        videoCapturer.initialize(surfaceTextureHelper, appContext, localVideoSource.getCapturerObserver());
+        videoCapturer.startCapture(bestWidth, bestHeight, fps);
+    }
+
+    private void stopCameraCapture() {
+        if (videoCapturer != null) {
+            try {
+                videoCapturer.stopCapture();
+                videoCapturer.dispose();
+            } catch (Exception ignored) {}
+            videoCapturer = null;
+        }
+    }
+
+    private void createAndSendOffer(PeerSession session) {
+        session.makingOffer = true;
+        session.pc.createOffer(new SimpleSdpObserver() {
+            @Override
+            public void onCreateSuccess(SessionDescription sdp) {
+                session.pc.setLocalDescription(new SimpleSdpObserver() {
+                    @Override
+                    public void onSetSuccess() {
+                        session.makingOffer = false;
+                        JSONObject payload = new JSONObject();
+                        try {
+                            payload.put("type", "offer");
+                            payload.put("sdp", tagVideoSections(sdp.description));
+                        } catch (Exception ignored) {}
+                        sendPeerVideo(session.remotePeerId, payload);
+                    }
+                    @Override
+                    public void onSetFailure(String err) {
+                        session.makingOffer = false;
+                    }
+                }, sdp);
+            }
+            @Override
+            public void onCreateFailure(String err) {
+                session.makingOffer = false;
+            }
+        }, new MediaConstraints());
+    }
+
+    private void sendPeerVideo(PeerId toPeer, Object payload) {
+        if (activeProfileId == null || toPeer == null) {
+            return;
+        }
+        SessionRepository.getInstance(appContext).sendVoicePacket(
+                activeProfileId,
+                V1CtsPeerVideo.builder(toPeer, payload).build()
+        );
+    }
+
+    private void syncServiceForegroundState() {
+        RebuttalConnectionService svc = RebuttalConnectionService.getInstance();
+        boolean inCall = isSessionJoined();
+        if (svc != null) {
+            svc.updateVoiceForegroundState(inCall, localWebcamEnabled);
+        }
+        if (inCall && activeProfileId != null && activeVoiceRoomId != null) {
+            SessionRepository repo = SessionRepository.getInstance(appContext);
+            Profile profile = repo.findProfile(activeProfileId);
+            SessionState state = repo.getSessionState(activeProfileId);
+            V1SharedRoom room = state.findRoom(activeVoiceRoomId);
+            String roomName = room != null ? room.name() : "Voice Room";
+            int participantCount = (room != null && room.peers() != null && !room.peers().isEmpty())
+                    ? room.peers().size()
+                    : (peerStates.size() + 1);
+            boolean showNotifActions = !android.provider.Settings.canDrawOverlays(appContext);
+            NotificationHelper.updateActiveCallNotification(
+                    appContext,
+                    profile,
+                    activeVoiceRoomId,
+                    roomName,
+                    participantCount,
+                    localMicEnabled,
+                    localServerMuted,
+                    localWebcamEnabled
+            );
+        } else {
+            NotificationHelper.cancelActiveCallNotification(appContext);
+        }
+    }
+    private static JSONObject jsonObj(String key, String value) {
+        JSONObject obj = new JSONObject();
+        try { obj.put(key, value); } catch (Exception ignored) {}
+        return obj;
+    }
+    private synchronized void teardownInternal() {
+        this.activeProfileId = null;
+        this.activeVoiceRoomId = null;
+        this.sessionJoined = false;
+        this.localPeerId = null;
+        this.localWebcamEnabled = false;
+        this.isUsingFrontCamera = true;
+        this.lastSpokenPeerId = null;
+        this.lastWebcamSpeakerPeerId = null;
+
+        for (PeerSession ps : peerConnections.values()) {
+            try {
+                ps.pc.close();
+                ps.pc.dispose();
+            } catch (Exception ignored) {}
+        }
+        peerConnections.clear();
+        peerStates.clear();
+        releasePersistentLocalVideo();
+        if (localAudioTrack != null) {
+            try { localAudioTrack.dispose(); } catch (Exception ignored) {}
+            localAudioTrack = null;
+        }
+        if (localAudioSource != null) {
+            try { localAudioSource.dispose(); } catch (Exception ignored) {}
+            localAudioSource = null;
+        }
+
+        AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) {
+            am.setMode(AudioManager.MODE_NORMAL);
+            am.setSpeakerphoneOn(false);
+        }
+
+        syncServiceForegroundState();
+        appContext.stopService(new Intent(appContext, VoiceOverlayService.class));
+    }
+
+    private void handleSessionStarted(Profile profile) {
+        SessionRepository repo = SessionRepository.getInstance(appContext);
+        SessionState state = repo.getSessionState(profile.profileId);
+        if (state.myPeerId != null) {
+            this.localPeerId = state.myPeerId;
+        }
+        this.sessionJoined = true;
+        ensureWebRtcInitialized();
+        startLocalAudio();
+        initPersistentLocalVideoTrack();
+        AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
+        if (am != null) {
+            am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            am.setSpeakerphoneOn(true);
+        }
+        boolean effectiveTalking = localMicEnabled && !localServerMuted;
+        repo.sendVoicePacket(
+                profile.profileId,
+                V1CtsPeerDeviceState.builder()
+                        .webcam(localWebcamEnabled)
+                        .audio(localMicEnabled)
+                        .livestream(null)
+                        .talking(effectiveTalking)
+                        .build()
+        );
+
+        V1SharedRoom room = state.findRoom(activeVoiceRoomId);
+        if (room != null) {
+            syncPeersFromRoom(room);
+        }
+        notifyListeners();
+    }
+    private void syncPeersFromRoom(V1SharedRoom room) {
+        Set<PeerId> currentRemotePeers = new HashSet<>();
+        if (room.peers() != null) {
+            for (PeerId pid : room.peers()) {
+                if (pid != null && !pid.equals(localPeerId)) {
+                    currentRemotePeers.add(pid);
+                    peerStates.computeIfAbsent(pid, PeerMediaState::new);
+                    ensurePeerConnection(pid);
+                }
+            }
+        }
+        for (PeerId existing : new ArrayList<>(peerConnections.keySet())) {
+            if (!currentRemotePeers.contains(existing)) {
+                removePeer(existing);
+            }
+        }
+    }
+    private void removePeer(PeerId remotePeerId) {
+        PeerMediaState pms = peerStates.remove(remotePeerId);
+        if (pms != null) {
+            pms.mainVideoTrack = null;
+            pms.slidesVideoTrack = null;
+            pms.remoteAudioTrack = null;
+        }
+        PeerSession removed = peerConnections.remove(remotePeerId);
+        if (removed != null) {
+            try {
+                removed.pc.close();
+                removed.pc.dispose();
+            } catch (Exception ignored) {}
+        }
+
+        if (remotePeerId.equals(lastSpokenPeerId)) {
+            lastSpokenPeerId = null;
+        }
+        if (remotePeerId.equals(lastWebcamSpeakerPeerId)) {
+            lastWebcamSpeakerPeerId = null;
+        }
+    }
+    private void applySuppressFlags(ProfileId profileId) {
+        SessionState state = SessionRepository.getInstance(appContext).getSessionState(profileId);
+        localServerMuted = state.myUserId != null && suppressedUsers.contains(state.myUserId);
+        if (localAudioTrack != null) {
+            localAudioTrack.setEnabled(localMicEnabled && !localServerMuted);
+        }
+        for (PeerMediaState pms : peerStates.values()) {
+            V1SharedUser user = state.findUserByPeer(pms.peerId);
+            boolean suppressed = user != null && suppressedUsers.contains(user.id());
+            if (pms.remoteAudioTrack != null) {
+                pms.remoteAudioTrack.setEnabled(!suppressed);
+            }
+        }
+    }
+    private synchronized void ensureWebRtcInitialized() {
+        if (factory != null) {
+            return;
+        }
+        synchronized (WEBRTC_INIT_LOCK) {
+            if (!webRtcGlobalsInitialized) {
+                PeerConnectionFactory.initialize(
+                        PeerConnectionFactory.InitializationOptions.builder(appContext)
+                                .createInitializationOptions()
+                );
+                webRtcGlobalsInitialized = true;
+            }
+        }
+        if (rootEglBase == null) {
+            rootEglBase = EglBase.create();
+        }
+        EglBase.Context eglCtx = rootEglBase.getEglBaseContext();
+        factory = PeerConnectionFactory.builder()
+                .setVideoEncoderFactory(new DefaultVideoEncoderFactory(eglCtx, true, true))
+                .setVideoDecoderFactory(new DefaultVideoDecoderFactory(eglCtx))
+                .createPeerConnectionFactory();
+    }
+
+    private void ensurePeerConnection(PeerId remotePeerId) {
+        if (factory == null || localPeerId == null || peerConnections.containsKey(remotePeerId)) {
+            return;
+        }
+        boolean isImpolite = localPeerId.toString().compareTo(remotePeerId.toString()) > 0;
+        List<String> stun = List.of("stun:stun1.l.google.com:19302","stun:stun4.l.google.com:19302");
+        List<PeerConnection.IceServer> iceServers = List.of(
+                PeerConnection.IceServer.builder(stun).createIceServer()
+        );
+        PeerConnection.RTCConfiguration rtcConfig = new PeerConnection.RTCConfiguration(iceServers);
+        rtcConfig.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
+        PeerSession[] holder = new PeerSession[1];
+        PeerConnection pc = factory.createPeerConnection(rtcConfig, new PeerConnection.Observer() {
+            @Override
+            public void onSignalingChange(PeerConnection.SignalingState state) {}
+            @Override
+            public void onIceConnectionChange(PeerConnection.IceConnectionState state) {}
+            @Override
+            public void onIceConnectionReceivingChange(boolean b) {}
+            @Override
+            public void onIceGatheringChange(PeerConnection.IceGatheringState state) {
+                if (state == PeerConnection.IceGatheringState.COMPLETE) {
+                    sendIceCandidate(remotePeerId, "", null, null);
+                }
+            }
+            @Override
+            public void onIceCandidate(IceCandidate candidate) {
+                sendIceCandidate(remotePeerId, candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex);
+            }
+            @Override
+            public void onIceCandidatesRemoved(IceCandidate[] candidates) {}
+            @Override
+            public void onAddStream(MediaStream stream) {}
+            @Override
+            public void onRemoveStream(MediaStream stream) {}
+            @Override
+            public void onDataChannel(DataChannel dc) {}
+            @Override
+            public void onRenegotiationNeeded() {}
+            @Override
+            public void onAddTrack(RtpReceiver receiver, MediaStream[] mediaStreams) {}
+
+            @Override
+            public void onTrack(RtpTransceiver transceiver) {
+                if (transceiver == null || transceiver.getReceiver() == null) {
+                    return;
+                }
+                MediaStreamTrack track = transceiver.getReceiver().track();
+                PeerMediaState pms = peerStates.computeIfAbsent(remotePeerId, PeerMediaState::new);
+                if (track instanceof AudioTrack at) {
+                    pms.remoteAudioTrack = at;
+                    if (activeProfileId != null) {
+                        applySuppressFlags(activeProfileId);
+                    }
+                } else if (track instanceof VideoTrack vt) {
+                    PeerSession ps = holder[0];
+                    String mid = transceiver.getMid();
+                    String role = (ps != null && mid != null) ? ps.midToRole.get(mid) : null;
+                    if ("slides".equals(role)) {
+                        pms.slidesVideoTrack = vt;
+                    } else if ("main".equals(role)) {
+                        pms.mainVideoTrack = vt;
+                    } else {
+                        int videoIndex = 0;
+                        if (ps != null) {
+                            for (RtpTransceiver t : ps.pc.getTransceivers()) {
+                                if (t.getMediaType() == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) {
+                                    if (t == transceiver || t.getReceiver() == transceiver.getReceiver()) {
+                                        break;
+                                    }
+                                    videoIndex++;
+                                }
+                            }
+                        }
+                        if (videoIndex == 0) {
+                            pms.mainVideoTrack = vt;
+                        } else if (videoIndex == 1) {
+                            pms.slidesVideoTrack = vt;
+                        }
+                    }
+                    notifyListeners();
+
+                }
+            }
+
+
+        });
+        if (pc == null) {
+            return;
+        }
+        PeerSession session = new PeerSession(remotePeerId, isImpolite, pc);
+        holder[0] = session;
+        peerConnections.put(remotePeerId, session);
+// CLIENT.md §4.1: Impolite establishes audio + main video transceivers and sends initial SDP offer
+        if (isImpolite) {
+            RtpTransceiver.RtpTransceiverInit init = new RtpTransceiver.RtpTransceiverInit(
+                    RtpTransceiver.RtpTransceiverDirection.SEND_RECV);
+            RtpTransceiver audioTr = pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, init);
+            if (localAudioTrack != null) {
+                audioTr.getSender().setTrack(localAudioTrack, false);
+                audioTr.getSender().setStreams(List.of("rebuttal_stream"));
+            }
+            PeerMediaState pms = peerStates.computeIfAbsent(remotePeerId, PeerMediaState::new);
+            if (audioTr.getReceiver().track() instanceof AudioTrack remoteAt) {
+                pms.remoteAudioTrack = remoteAt;
+            }
+
+            RtpTransceiver mainVideoTr = pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, init);
+            if (localVideoTrack != null) {
+                mainVideoTr.getSender().setTrack(localVideoTrack, false);
+                mainVideoTr.getSender().setStreams(List.of("rebuttal_stream"));
+            }
+            if (mainVideoTr.getReceiver().track() instanceof VideoTrack remoteVt) {
+                pms.mainVideoTrack = remoteVt;
+            }
+
+            createAndSendOffer(session);
+        }
+
+    }
+    private void sendIceCandidate(PeerId toPeer, String candidate, @Nullable String sdpMid, @Nullable Integer sdpMLineIndex) {
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("candidate", candidate);
+            obj.put("sdpMid", sdpMid == null ? JSONObject.NULL : sdpMid);
+            obj.put("sdpMLineIndex", sdpMLineIndex == null ? JSONObject.NULL : sdpMLineIndex);
+        } catch (Exception ignored) {}
+        sendPeerVideo(toPeer, obj);
+    }
+    private void handleIncomingPeerVideo(V1StcPeerVideo pv) {
+        if (localPeerId != null && !pv.to().equals(localPeerId)) {
+            return;
+        }
+        PeerId fromPeer = pv.from();
+        peerStates.computeIfAbsent(fromPeer, PeerMediaState::new);
+        ensurePeerConnection(fromPeer);
+        PeerSession session = peerConnections.get(fromPeer);
+        if (session == null) {
+            return;
+        }
+        Object rawPayload = pv.payload();
+        if (rawPayload instanceof String str) {
+            if ("stream_on".equals(str)) {
+                handleStreamOnRequest(session);
+                notifyListeners();
+            } else if ("stream_off".equals(str)) {
+                detachSlidesTrackFromPeer(session);
+                notifyListeners();
+            }
+            return;
+        }
+
+        if (!(rawPayload instanceof JSONObject obj)) {
+            return;
+        }
+        if (obj.has("renegotiate")) {
+            String role = obj.optString("renegotiate", "main");
+            if (session.isImpolite) {
+                if ("slides".equals(role) && countVideoTransceivers(session.pc) < 2) {
+                    session.pc.addTransceiver(
+                            MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
+                            new RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
+                    );
+                }
+                createAndSendOffer(session);
+            }
+            return;
+        }
+        if (obj.has("candidate")) {
+            String candStr = obj.optString("candidate", "");
+            if (candStr.isEmpty()) {
+                return;
+            }
+            String sdpMid = obj.isNull("sdpMid") ? null : obj.optString("sdpMid");
+            int sdpMLineIndex = obj.optInt("sdpMLineIndex", 0);
+            IceCandidate ice = new IceCandidate(sdpMid, sdpMLineIndex, candStr);
+            if (!session.remoteDescriptionSet) {
+                session.pendingIce.add(ice);
+            } else {
+                session.pc.addIceCandidate(ice);
+            }
+            return;
+        }
+        String sdpType = obj.optString("type", "");
+        String sdpText = obj.optString("sdp", "");
+        if ("offer".equals(sdpType)) {
+            boolean glare = session.makingOffer
+                    || session.pc.signalingState() != PeerConnection.SignalingState.STABLE;
+            if (glare && session.isImpolite) {
+                return;
+            }
+            parseSdpContentRoles(sdpText, session.midToRole);
+            SessionDescription remoteOffer = new SessionDescription(SessionDescription.Type.OFFER, sdpText);
+            Runnable applyOffer = () -> session.pc.setRemoteDescription(new SimpleSdpObserver() {
+                @Override
+                public void onSetSuccess() {
+                    session.remoteDescriptionSet = true;
+                    drainPendingIce(session);
+                    bindLocalTracksToTransceivers(session);
+                    session.pc.createAnswer(new SimpleSdpObserver() {
+                        @Override
+                        public void onCreateSuccess(SessionDescription answer) {
+                            session.pc.setLocalDescription(new SimpleSdpObserver() {
+                                @Override
+                                public void onSetSuccess() {
+                                    JSONObject reply = new JSONObject();
+                                    try {
+                                        reply.put("type", "answer");
+                                        reply.put("sdp", tagVideoSections(answer.description));
+                                    } catch (Exception ignored) {}
+                                    sendPeerVideo(fromPeer, reply);
+                                }
+                            }, answer);
+                        }
+                    }, new MediaConstraints());
+
+                }
+            }, remoteOffer);
+            if (glare) {
+                session.pc.setLocalDescription(new SimpleSdpObserver() {
+                    @Override
+                    public void onSetSuccess() {
+                        applyOffer.run();
+                    }
+                }, new SessionDescription(SessionDescription.Type.ROLLBACK, ""));
+            } else {
+                applyOffer.run();
+            }
+        } else if ("answer".equals(sdpType)) {
+            parseSdpContentRoles(sdpText, session.midToRole);
+            SessionDescription remoteAnswer = new SessionDescription(SessionDescription.Type.ANSWER, sdpText);
+            session.pc.setRemoteDescription(new SimpleSdpObserver() {
+                @Override
+                public void onSetSuccess() {
+                    session.remoteDescriptionSet = true;
+                    drainPendingIce(session);
+                }
+            }, remoteAnswer);
+        }
+
+
+    }
+    private static void parseSdpContentRoles(String sdp, Map<String, String> outMidToRole) {
+        if (sdp == null) {
+            return;
+        }
+        String currentMid = null;
+        boolean inVideo = false;
+        for (String rawLine : sdp.split("\\r?\\n")) {
+            if (rawLine.startsWith("m=")) {
+                inVideo = rawLine.startsWith("m=video");
+                currentMid = null;
+            } else if (inVideo && rawLine.startsWith("a=mid:")) {
+                currentMid = rawLine.substring(6).trim();
+            } else if (inVideo && currentMid != null && rawLine.startsWith("a=content:")) {
+                outMidToRole.put(currentMid, rawLine.substring(10).trim());
+            }
+        }
+    }
+    private static void drainPendingIce(PeerSession session) {
+        for (IceCandidate c : session.pendingIce) {
+            session.pc.addIceCandidate(c);
+        }
+        session.pendingIce.clear();
+    }
+
+    private void initPersistentLocalVideoTrack() {
+        if (factory == null || rootEglBase == null || localVideoTrack != null) {
+            return;
+        }
+        surfaceTextureHelper = SurfaceTextureHelper.create("RebuttalCapture", rootEglBase.getEglBaseContext());
+        localVideoSource = factory.createVideoSource(false);
+        ClientPreferences prefs = new ClientPreferences(appContext);
+        boolean blurOn = prefs.isBlurBackground();
+        boolean hwBlur = prefs.isHardwareBlur();
+        cpuBlurProcessor = new BackgroundBlurSW(blurOn && !hwBlur);
+        glBlurProcessor = new BackgroundBlurGL(
+                surfaceTextureHelper,
+                blurOn && hwBlur,
+                cpuBlurProcessor,
+                () -> mainHandler.post(() -> {
+                    ClientPreferences p = new ClientPreferences(appContext);
+                    p.setHardwareBlur(false);
+                    updateBlurSettings(p.isBlurBackground(), false);
+                })
+        );
+        localVideoSource.setVideoProcessor(hwBlur ? glBlurProcessor : cpuBlurProcessor);
+        localVideoTrack = factory.createVideoTrack("rebuttal_video_main", localVideoSource);
+        localVideoTrack.setEnabled(localWebcamEnabled);
+    }
+    private static String tagVideoSections(String sdp) {
+        if (sdp == null) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder();
+        int videoIndex = -1;
+        boolean sectionHasContent = false;
+        String pendingMid = null;
+        for (String line : sdp.split("\\r?\\n")) {
+            if (line.startsWith("m=")) {
+                if (pendingMid != null && !sectionHasContent && (videoIndex == 0 || videoIndex == 1)) {
+                    out.append(videoIndex == 0 ? "a=content:main\r\n" : "a=content:slides\r\n");
+                }
+                pendingMid = null;
+                sectionHasContent = false;
+                if (line.startsWith("m=video")) {
+                    videoIndex++;
+                }
+            } else if (line.startsWith("a=mid:")) {
+                pendingMid = line;
+            } else if (line.startsWith("a=content:")) {
+                sectionHasContent = true;
+            }
+            out.append(line).append("\r\n");
+        }
+        if (pendingMid != null && !sectionHasContent && (videoIndex == 0 || videoIndex == 1)) {
+            out.append(videoIndex == 0 ? "a=content:main\r\n" : "a=content:slides\r\n");
+        }
+        return out.toString();
+    }
+    private void releasePersistentLocalVideo() {
+        stopCameraCapture();
+        VideoTrack trackToDispose = localVideoTrack;
+        localVideoTrack = null;
+        if (trackToDispose != null) {
+            try { trackToDispose.dispose(); } catch (Exception ignored) {}
+        }
+        if (localVideoSource != null) {
+            try { localVideoSource.setVideoProcessor(null); } catch (Exception ignored) {}
+            try { localVideoSource.dispose(); } catch (Exception ignored) {}
+            localVideoSource = null;
+        }
+        if (cpuBlurProcessor != null) {
+            try { cpuBlurProcessor.release(); } catch (Exception ignored) {}
+            cpuBlurProcessor = null;
+        }
+        if (glBlurProcessor != null) {
+            try { glBlurProcessor.release(); } catch (Exception ignored) {}
+            glBlurProcessor = null;
+        }
+        if (surfaceTextureHelper != null) {
+            try { surfaceTextureHelper.dispose(); } catch (Exception ignored) {}
+            surfaceTextureHelper = null;
+        }
+    }
+
+    private void startLocalAudio() {
+        if (factory == null || localAudioTrack != null) {
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(
+                appContext, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        ClientPreferences prefs = new ClientPreferences(appContext);
+        String aec = Boolean.toString(prefs.isEchoCancellation());
+        String ns = Boolean.toString(prefs.isNoiseSuppression());
+
+        MediaConstraints audioConstraints = new MediaConstraints();
+        audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googEchoCancellation", aec));
+        audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googEchoCancellation2", aec));
+        audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googDAEchoCancellation", aec));
+        audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googNoiseSuppression", ns));
+        audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googNoiseSuppression2", ns));
+        audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googAutoGainControl", "true"));
+        audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair("googHighpassFilter", "true"));
+
+        localAudioSource = factory.createAudioSource(audioConstraints);
+        localAudioTrack = factory.createAudioTrack("rebuttal_audio", localAudioSource);
+        localAudioTrack.setEnabled(localMicEnabled && !localServerMuted);
+    }
+    private void handleStreamOnRequest(PeerSession session) {
+        if (localSlidesVideoTrack == null) {
+            return;
+        }
+        RtpTransceiver slidesTr = getVideoTransceiverAt(session.pc, 1);
+        if (slidesTr != null) {
+            slidesTr.getSender().setTrack(localSlidesVideoTrack, false);
+            slidesTr.getSender().setStreams(List.of("rebuttal_stream"));
+            if (slidesTr.getDirection() == RtpTransceiver.RtpTransceiverDirection.INACTIVE
+                    || slidesTr.getDirection() == RtpTransceiver.RtpTransceiverDirection.RECV_ONLY) {
+                slidesTr.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV);
+                if (session.isImpolite) {
+                    createAndSendOffer(session);
+                } else {
+                    sendPeerVideo(session.remotePeerId, jsonObj("renegotiate", "slides"));
+                }
+            }
+        } else if (session.isImpolite) {
+            RtpTransceiver newSlidesTr = session.pc.addTransceiver(
+                    MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
+                    new RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
+            );
+            newSlidesTr.getSender().setTrack(localSlidesVideoTrack, false);
+            newSlidesTr.getSender().setStreams(List.of("rebuttal_stream"));
+            createAndSendOffer(session);
+        } else {
+            sendPeerVideo(session.remotePeerId, jsonObj("renegotiate", "slides"));
+        }
+    }
+    private static void detachSlidesTrackFromPeer(PeerSession session) {
+        RtpTransceiver slidesTr = getVideoTransceiverAt(session.pc, 1);
+        if (slidesTr != null) {
+            slidesTr.getSender().setTrack(null, false);
+        }
+    }
+    private void bindLocalTracksToTransceivers(PeerSession session) {
+        int videoIdx = 0;
+        for (RtpTransceiver tr : session.pc.getTransceivers()) {
+            if (tr.getMediaType() == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) {
+                tr.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV);
+                if (localAudioTrack != null) {
+                    tr.getSender().setTrack(localAudioTrack, false);
+                    tr.getSender().setStreams(List.of("rebuttal_stream"));
+                }
+            } else if (tr.getMediaType() == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) {
+                if (videoIdx == 0) {
+                    tr.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV);
+                    if (localVideoTrack != null) {
+                        tr.getSender().setTrack(localVideoTrack, false);
+                        tr.getSender().setStreams(List.of("rebuttal_stream"));
+                    }
+                } else if (videoIdx == 1) {
+                    tr.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV);
+                    if (localSlidesVideoTrack != null) {
+                        tr.getSender().setTrack(localSlidesVideoTrack, false);
+                        tr.getSender().setStreams(List.of("rebuttal_stream"));
+                    }
+                }
+                videoIdx++;
+            }
+
+        }
+    }
+    private static int countVideoTransceivers(PeerConnection pc) {
+        int count = 0;
+        for (RtpTransceiver tr : pc.getTransceivers()) {
+            if (tr.getMediaType() == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @Nullable
+    private static RtpTransceiver getVideoTransceiverAt(PeerConnection pc, int targetVideoIndex) {
+        int videoIdx = 0;
+        for (RtpTransceiver tr : pc.getTransceivers()) {
+            if (tr.getMediaType() == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) {
+                if (videoIdx == targetVideoIndex) {
+                    return tr;
+                }
+                videoIdx++;
+            }
+        }
+        return null;
+    }
+    public void addListener(VoiceStateListener listener) {
+        listeners.addIfAbsent(listener);
+    }
+
+    public void removeListener(VoiceStateListener listener) {
+        listeners.remove(listener);
+    }
+
+    @Nullable
+    public EglBase.Context getSharedEglContext() {
+        ensureWebRtcInitialized();
+        return rootEglBase != null ? rootEglBase.getEglBaseContext() : null;
+    }
+    @Nullable
+    public PeerId resolveOverlayTargetPeerId() {
+        if (lastWebcamSpeakerPeerId != null) {
+            PeerMediaState pms = peerStates.get(lastWebcamSpeakerPeerId);
+            if (pms != null && pms.webcam) {
+                return lastWebcamSpeakerPeerId;
+            }
+        }
+        for (PeerMediaState pms : peerStates.values()) {
+            if (pms.webcam) {
+                return pms.peerId;
+            }
+        }
+        if (lastSpokenPeerId != null && peerStates.containsKey(lastSpokenPeerId)) {
+            return lastSpokenPeerId;
+        }
+        for (PeerMediaState pms : peerStates.values()) {
+            return pms.peerId;
+        }
+        return null;
+    }
+
+    @Nullable
+    public PeerMediaState getPeerMediaState(PeerId peerId) {
+        return peerId != null ? peerStates.get(peerId) : null;
+    }
+
 }

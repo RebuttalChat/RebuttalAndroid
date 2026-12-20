@@ -5,7 +5,6 @@ import android.os.Bundle;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
-import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.journeyapps.barcodescanner.ScanContract;
@@ -22,9 +21,8 @@ import uk.co.rebuttalchat.rebuttal.connect.ServerEndpoint;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.connect.TlsClientFactory;
 import uk.co.rebuttalchat.rebuttal.databinding.ActivityAddProfileBinding;
-import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 
-public class AddProfileActivity extends AppCompatActivity {
+public class AddProfileActivity extends BaseThemedActivity {
     private ActivityAddProfileBinding binding;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
 
@@ -37,7 +35,6 @@ public class AddProfileActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        ThemeManager.apply(this);
         super.onCreate(savedInstanceState);
         binding = ActivityAddProfileBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());

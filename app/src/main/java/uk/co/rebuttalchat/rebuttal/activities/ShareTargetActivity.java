@@ -41,9 +41,8 @@ import uk.co.rebuttalchat.rebuttal.connect.SessionEvent;
 import uk.co.rebuttalchat.rebuttal.connect.SessionEventListener;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.databinding.ActivityShareTargetBinding;
-import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 
-public final class ShareTargetActivity extends AppCompatActivity implements SessionEventListener {
+public final class ShareTargetActivity extends BaseThemedActivity implements SessionEventListener {
 
     private ActivityShareTargetBinding binding;
 
@@ -72,12 +71,6 @@ public final class ShareTargetActivity extends AppCompatActivity implements Sess
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        ThemeManager.apply(this);
-        boolean isLight = ThemeManager.isLightTheme(this);
-        SystemBarStyle barStyle = isLight
-                ? SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                : SystemBarStyle.dark(Color.TRANSPARENT);
-        EdgeToEdge.enable(this, barStyle, barStyle);
         super.onCreate(savedInstanceState);
 
         binding = ActivityShareTargetBinding.inflate(getLayoutInflater());
@@ -285,7 +278,7 @@ public final class ShareTargetActivity extends AppCompatActivity implements Sess
                         .placeholder(R.drawable.ic_launcher_foreground)
                         .fallback(R.drawable.ic_launcher_foreground)
                         .error(R.drawable.ic_launcher_foreground)
-                        .circleCrop()
+                        .fitCenter()
                         .into(hvh.icon);
             } else if (row instanceof Row.RoomTarget rt && holder instanceof RoomVH rvh) {
                 rvh.name.setText(rt.room().name());
@@ -316,5 +309,13 @@ public final class ShareTargetActivity extends AppCompatActivity implements Sess
             }
         }
 
+    }
+
+    @Override
+    protected void onThemeUpdated() {
+        if (binding != null) {
+            binding.rvShareTargets.setAdapter(null);
+        }
+        Glide.get(this).clearMemory();
     }
 }

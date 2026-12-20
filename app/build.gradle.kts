@@ -50,7 +50,7 @@ dependencies {
     implementation(libs.stream.webrtc.android)
     implementation(libs.segmentation.selfie)
     implementation(libs.zxing.android.embedded)
-
+    implementation(libs.androidsvg.aar)
 
     implementation(libs.material)
     testImplementation(libs.junit)

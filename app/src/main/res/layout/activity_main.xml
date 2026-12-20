@@ -254,11 +254,13 @@
             android:orientation="horizontal"
             android:padding="8dp">
 
-            <com.google.android.material.imageview.ShapeableImageView
+            <ImageView
                 android:id="@+id/iv_server_icon"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:src="@android:drawable/sym_def_app_icon" />
+                android:scaleType="fitCenter"
+                android:contentDescription="@string/server_icon"
+                android:src="@drawable/ic_launcher_foreground" />
 
             <LinearLayout
                 android:layout_width="0dp"

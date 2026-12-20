@@ -215,4 +215,5 @@
         <item quantity="other">%d messages not cached</item>
     </plurals>
     <string name="slider_label_with_value">%1$s: %2$s</string>
+    <string name="server_icon">Server Icon</string>
 </resources>

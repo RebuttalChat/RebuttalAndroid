@@ -37,12 +37,11 @@ import uk.co.rebuttalchat.rebuttal.connect.Profile;
 import uk.co.rebuttalchat.rebuttal.connect.RebuttalConnectionService;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.connect.SessionState;
-import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 import uk.co.rebuttalchat.rebuttal.ui.AppViewportState;
 import uk.co.rebuttalchat.rebuttal.ui.SurfaceKind;
 import uk.co.rebuttalchat.rebuttal.ui.TextRoomFragment;
 
-public class BubbleChatActivity extends AppCompatActivity {
+public class BubbleChatActivity extends BaseThemedActivity {
     private static final String TAG = "BubbleChatActivity";
     public static final String EXTRA_PROFILE_ID = "profile_id";
     public static final String EXTRA_ROOM_ID = "room_id";
@@ -57,12 +56,6 @@ public class BubbleChatActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        ThemeManager.apply(this);
-        boolean isLight = ThemeManager.isLightTheme(this);
-        SystemBarStyle barStyle = isLight
-                ? SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                : SystemBarStyle.dark(Color.TRANSPARENT);
-        EdgeToEdge.enable(this, barStyle, barStyle);
         super.onCreate(savedInstanceState);
 
         repo = SessionRepository.getInstance(this);

@@ -46,10 +46,8 @@ import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 import uk.co.rebuttalchat.rebuttal.settings.DarkPreference;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeFamily;
-import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 
-
-public class OnboardingActivity extends AppCompatActivity {
+public class OnboardingActivity extends BaseThemedActivity {
     private static final String STATE_PAGE = "onboarding_page";
 
     private ViewPager2 viewPager;
@@ -77,12 +75,6 @@ public class OnboardingActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        ThemeManager.apply(this);
-        boolean isLight = ThemeManager.isLightTheme(this);
-        SystemBarStyle barStyle = isLight
-                ? SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                : SystemBarStyle.dark(Color.TRANSPARENT);
-        EdgeToEdge.enable(this, barStyle, barStyle);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_onboarding);
 
@@ -241,7 +233,8 @@ public class OnboardingActivity extends AppCompatActivity {
         }
 
         @Override
-        public void onBindViewHolder(@NonNull PageHolder holder, int position) {}
+        public void onBindViewHolder(@NonNull PageHolder holder, int position) {
+        }
 
         @Override
         public int getItemCount() {
@@ -281,7 +274,9 @@ public class OnboardingActivity extends AppCompatActivity {
             body.setLineSpacing(0f, 1.25f);
             root.addView(body);
         }
+
         private void buildThemePage(LinearLayout root) {
+            ClientPreferences pref = new ClientPreferences(OnboardingActivity.this);
             TextView title = new TextView(OnboardingActivity.this);
             title.setText(R.string.onboard_choose_your_theme);
             title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineMedium);
@@ -297,7 +292,7 @@ public class OnboardingActivity extends AppCompatActivity {
             noteLp.bottomMargin = dp(20);
             note.setLayoutParams(noteLp);
             root.addView(note);
-            ThemeFamily currentFamily = ThemeManager.getSavedFamily(OnboardingActivity.this);
+            ThemeFamily currentFamily = pref.getThemeFamily();
             addThemeCard(root, ThemeFamily.BUBBLEGUM,
                     getString(R.string.bubblegum_desc), R.drawable.swatch_bubblegum,
                     currentFamily == ThemeFamily.BUBBLEGUM);
@@ -316,38 +311,39 @@ public class OnboardingActivity extends AppCompatActivity {
             modeLp.bottomMargin = dp(8);
             modeLabel.setLayoutParams(modeLp);
             root.addView(modeLabel);
-            ClientPreferences prefs = new ClientPreferences(OnboardingActivity.this);
             RadioGroup group = new RadioGroup(OnboardingActivity.this);
             group.setSaveEnabled(false);
             group.setOrientation(RadioGroup.VERTICAL);
-            DarkPreference currentNight = prefs.getNightPreference();
+            DarkPreference currentNight = pref.getNightPreference();
             int initialCheckedId = View.NO_ID;
-            for (DarkPreference pref : DarkPreference.values()) {
+            for (DarkPreference night_pref : DarkPreference.values()) {
                 RadioButton rb = new RadioButton(OnboardingActivity.this);
                 rb.setSaveEnabled(false);
-                rb.setText(pref.displayName);
+                rb.setText(night_pref.displayName);
                 int id = View.generateViewId();
                 rb.setId(id);
-                rb.setTag(pref);
+                rb.setTag(night_pref);
                 group.addView(rb);
-                if (pref == currentNight) {
+                if (night_pref == currentNight) {
                     initialCheckedId = id;
                 }
             }
+
             if (initialCheckedId != View.NO_ID) {
                 group.check(initialCheckedId);
             }
             group.setOnCheckedChangeListener((g, checkedId) -> {
                 View checkedView = g.findViewById(checkedId);
-                if (checkedView != null && checkedView.getTag() instanceof DarkPreference pref) {
-                    if (prefs.getNightPreference() != pref) {
-                        prefs.setNightPreference(pref);
+                if (checkedView != null && checkedView.getTag() instanceof DarkPreference night_pref) {
+                    if (pref.getNightPreference() != night_pref) {
+                        pref.setNightPreference(night_pref);
                         recreate();
                     }
                 }
             });
             root.addView(group);
         }
+
         private void addThemeCard(
                 LinearLayout parent,
                 ThemeFamily family,
@@ -355,6 +351,7 @@ public class OnboardingActivity extends AppCompatActivity {
                 int swatchRes,
                 boolean selected
         ) {
+            ClientPreferences pref = new ClientPreferences(OnboardingActivity.this);
             MaterialCardView card = new MaterialCardView(OnboardingActivity.this);
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -391,13 +388,14 @@ public class OnboardingActivity extends AppCompatActivity {
             row.addView(textCol);
             card.addView(row);
             card.setOnClickListener(v -> {
-                if (ThemeManager.getSavedFamily(OnboardingActivity.this) != family) {
-                    ThemeManager.saveFamily(OnboardingActivity.this, family);
+                if (pref.getThemeFamily() != family) {
+                    pref.setThemeFamily(family);
                     recreate();
                 }
             });
             parent.addView(card);
         }
+
         private void buildPermissionsPage(LinearLayout root) {
             TextView title = new TextView(OnboardingActivity.this);
             title.setText(R.string.onboard_sync_header);
@@ -511,7 +509,8 @@ public class OnboardingActivity extends AppCompatActivity {
                 if (!Settings.canDrawOverlays(OnboardingActivity.this)) {
                     try {
                         startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {
+                    }
                 }
             });
             addInfoCard(root,
@@ -556,11 +555,13 @@ public class OnboardingActivity extends AppCompatActivity {
             card.addView(col);
             parent.addView(card);
         }
+
         static final class PageHolder extends RecyclerView.ViewHolder {
             PageHolder(@NonNull View itemView) {
                 super(itemView);
             }
         }
+
         private void updateNavControls(int position) {
             btnBack.setVisibility(position == 0 ? View.INVISIBLE : View.VISIBLE);
             tvStepIndicator.setText(getString(R.string.onboarding_step_indicator, position + 1, 3));
@@ -638,7 +639,8 @@ public class OnboardingActivity extends AppCompatActivity {
             try {
                 startActivity(intent);
                 return;
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
         Intent fallback = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
         fallback.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());

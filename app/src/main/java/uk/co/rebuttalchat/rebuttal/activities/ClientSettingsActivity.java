@@ -3,22 +3,17 @@ package uk.co.rebuttalchat.rebuttal.activities;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 
-import androidx.activity.EdgeToEdge;
-import androidx.activity.SystemBarStyle;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import uk.co.rebuttalchat.rebuttal.NotificationHelper;
@@ -32,7 +27,7 @@ import uk.co.rebuttalchat.rebuttal.settings.ThemeFamily;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 import uk.co.rebuttalchat.rebuttal.voice.VoiceSessionManager;
 
-public final class ClientSettingsActivity extends AppCompatActivity {
+public final class ClientSettingsActivity extends BaseThemedActivity {
     private ActivityClientSettingsBinding binding;
     private ClientPreferences clientPrefs;
     private SessionRepository repo;
@@ -49,12 +44,6 @@ public final class ClientSettingsActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        ThemeManager.apply(this);
-        boolean isLight = ThemeManager.isLightTheme(this);
-        SystemBarStyle barStyle = isLight
-                ? SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                : SystemBarStyle.dark(Color.TRANSPARENT);
-        EdgeToEdge.enable(this, barStyle, barStyle);
         super.onCreate(savedInstanceState);
 
         binding = ActivityClientSettingsBinding.inflate(getLayoutInflater());
@@ -86,7 +75,8 @@ public final class ClientSettingsActivity extends AppCompatActivity {
     }
 
     private void bindAppearanceSection() {
-        ThemeFamily currentFamily = ThemeManager.getSavedFamily(this);
+        ClientPreferences pref = new ClientPreferences(this);
+        ThemeFamily currentFamily = pref.getThemeFamily();
         binding.rbThemeBubblegum.setChecked(currentFamily == ThemeFamily.BUBBLEGUM);
         binding.rbThemeAccounting.setChecked(currentFamily == ThemeFamily.ACCOUNTING);
         binding.rbThemeAspiring.setChecked(currentFamily == ThemeFamily.ASPIRING_WEB_DEV);
@@ -96,7 +86,7 @@ public final class ClientSettingsActivity extends AppCompatActivity {
         binding.rowThemeAspiring.setOnClickListener(v -> selectThemeFamily(ThemeFamily.ASPIRING_WEB_DEV));
 
         binding.toggleNightMode.setSaveEnabled(false);
-        DarkPreference nightPref = ThemeManager.getNightPreference(this);
+        DarkPreference nightPref = pref.getNightPreference();
         int nightBtnId = switch (nightPref) {
             case LIGHT -> R.id.btn_night_light;
             case DARK -> R.id.btn_night_dark;
@@ -104,10 +94,15 @@ public final class ClientSettingsActivity extends AppCompatActivity {
         };
         binding.toggleNightMode.check(nightBtnId);
         binding.toggleNightMode.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (!isChecked) return;
+            if (!isChecked) {
+                return;
+            }
             DarkPreference next = DarkPreference.FOLLOW_SYSTEM;
-            if (checkedId == R.id.btn_night_light) next = DarkPreference.LIGHT;
-            else if (checkedId == R.id.btn_night_dark) next = DarkPreference.DARK;
+            if (checkedId == R.id.btn_night_light) {
+                next = DarkPreference.LIGHT;
+            } else if (checkedId == R.id.btn_night_dark) {
+                next = DarkPreference.DARK;
+            }
             if (next != clientPrefs.getNightPreference()) {
                 clientPrefs.setNightPreference(next);
                 recreate();
@@ -123,7 +118,9 @@ public final class ClientSettingsActivity extends AppCompatActivity {
                         : R.id.btn_layout_bubbles
         );
         binding.toggleChatLayout.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (!isChecked) return;
+            if (!isChecked) {
+                return;
+            }
             ThemeManager.ChatLayoutMode mode = checkedId == R.id.btn_layout_classic
                     ? ThemeManager.ChatLayoutMode.CLASSIC_LEFT
                     : ThemeManager.ChatLayoutMode.BUBBLES;
@@ -132,8 +129,11 @@ public final class ClientSettingsActivity extends AppCompatActivity {
     }
 
     private void selectThemeFamily(ThemeFamily family) {
-        if (family == ThemeManager.getSavedFamily(this)) return;
-        ThemeManager.saveFamily(this, family);
+        ClientPreferences pref = new ClientPreferences(this);
+        if (family == pref.getThemeFamily()) {
+            return;
+        }
+        pref.setThemeFamily(family);
         recreate();
     }
     private void bindNotificationsSection() {
@@ -144,7 +144,9 @@ public final class ClientSettingsActivity extends AppCompatActivity {
                         : R.id.btn_notif_latest
         );
         binding.toggleNotifMode.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (!isChecked) return;
+            if (!isChecked) {
+                return;
+            }
             NotificationHelper.RoomNotifMode mode = checkedId == R.id.btn_notif_count
                     ? NotificationHelper.RoomNotifMode.COUNT_ONLY
                     : NotificationHelper.RoomNotifMode.LATEST_MESSAGE;
@@ -214,7 +216,9 @@ public final class ClientSettingsActivity extends AppCompatActivity {
     }
 
     private void refreshPermissionButtons() {
-        if (binding == null) return;
+        if (binding == null) {
+            return;
+        }
         boolean micGranted = ContextCompat.checkSelfPermission(
                 this, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
@@ -266,7 +270,9 @@ public final class ClientSettingsActivity extends AppCompatActivity {
         int resBtn = res == 480 ? R.id.btn_res_480 : (res == 1080 ? R.id.btn_res_1080 : R.id.btn_res_720);
         binding.toggleStreamRes.check(resBtn);
         binding.toggleStreamRes.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (!isChecked) return;
+            if (!isChecked) {
+                return;
+            }
             int selectedRes = checkedId == R.id.btn_res_480 ? 480 : (checkedId == R.id.btn_res_1080 ? 1080 : 720);
             clientPrefs.setStreamMaxResolution(selectedRes);
             VoiceSessionManager.getInstance(this).restartCameraCaptureIfActive();

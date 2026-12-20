@@ -58,6 +58,7 @@ public class ProfileSwitcher extends BottomSheetDialogFragment {
         binding.rvProfiles.setAdapter(new ProfileAdapter(
                 profiles,
                 activeId,
+                SessionRepository.getInstance(requireContext()).getRoomCache(),
                 profile -> {
                     dismiss();
                     if (callbacks != null) {
@@ -107,59 +108,5 @@ public class ProfileSwitcher extends BottomSheetDialogFragment {
                     }
                 })
                 .show();
-    }
-
-    private static final class ProfileAdapter extends RecyclerView.Adapter<ProfileAdapter.VH> {
-        interface OnClick { void onClick(Profile p); }
-        interface OnLongClick { void onLongClick(Profile p); }
-
-        private final List<Profile> items;
-        private final ProfileId activeId;
-        private final OnClick onClick;
-        private final OnLongClick onLongClick;
-
-        ProfileAdapter(List<Profile> items, ProfileId activeId, OnClick onClick, OnLongClick onLongClick) {
-            this.items = items;
-            this.activeId = activeId;
-            this.onClick = onClick;
-            this.onLongClick = onLongClick;
-        }
-
-        @NonNull
-        @Override
-        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            ItemProfileBinding b = ItemProfileBinding.inflate(
-                    LayoutInflater.from(parent.getContext()), parent, false);
-            return new VH(b);
-        }
-
-        @Override
-        public void onBindViewHolder(@NonNull VH holder, int position) {
-            Profile p = items.get(position);
-            String title = (p.userName != null && !p.userName.isEmpty())
-                    ? (p.userName + " @ " + p.serverName)
-                    : p.serverName;
-            String stateLabel = p.authState == Profile.AuthState.AUTHENTICATED ? "" : holder.itemView.getContext().getString(R.string.not_logged_in_postfix);
-            holder.b.tvProfileTitle.setText(title);
-            holder.b.tvProfileSubtitle.setText(p.authority + stateLabel);
-            holder.b.tvProfileActiveBadge.setVisibility(
-                    p.profileId.equals(activeId) ? View.VISIBLE : View.GONE);
-
-            holder.itemView.setOnClickListener(v -> onClick.onClick(p));
-            holder.itemView.setOnLongClickListener(v -> {
-                onLongClick.onLongClick(p);
-                return true;
-            });
-        }
-
-        @Override
-        public int getItemCount() {
-            return items.size();
-        }
-
-        static final class VH extends RecyclerView.ViewHolder {
-            final ItemProfileBinding b;
-            VH(ItemProfileBinding b) { super(b.getRoot()); this.b = b; }
-        }
     }
 }

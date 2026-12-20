@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.bumptech.glide.Glide;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 
@@ -58,7 +59,7 @@ import uk.co.rebuttalchat.rebuttal.ui.VoiceLobbyFragment;
 import uk.co.rebuttalchat.rebuttal.ui.windows.CustomWindowManager;
 import uk.co.rebuttalchat.rebuttal.ui.windows.OpenWindowsAdapter;
 
-public class MainActivity extends AppCompatActivity implements SessionEventListener {
+public class MainActivity extends BaseThemedActivity implements SessionEventListener {
     public static final String EXTRA_PROFILE_ID = "profile_id";
     public static final String EXTRA_ROOM_ID = "room_id";
     public static final String EXTRA_IMAGE_URI = "image_uri";
@@ -67,8 +68,6 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
     private SessionRepository repo;
     private ProfileStore profileStore;
     private Profile activeProfile;
-    private ThemeFamily appliedFamily;
-    private boolean appliedLight;
 
     private RoomId pendingDestinationRoomId;
     private Uri pendingSharedImageUri;
@@ -86,15 +85,7 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        ThemeManager.apply(this);
         repo = SessionRepository.getInstance(this);
-
-        appliedFamily = ThemeManager.getSavedFamily(this);
-        appliedLight = ThemeManager.isLightTheme(this);
-        SystemBarStyle barStyle = appliedLight
-                ? SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                : SystemBarStyle.dark(Color.TRANSPARENT);
-        EdgeToEdge.enable(this, barStyle, barStyle);
         super.onCreate(savedInstanceState);
 
         /* If it's a new user, Onboard them! */
@@ -257,15 +248,6 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        if (appliedFamily != ThemeManager.getSavedFamily(this)
-                || appliedLight != ThemeManager.isLightTheme(this)) {
-            recreate();
-        }
-    }
-
-    @Override
     protected void onStart() {
         super.onStart();
         repo.addListener(this);
@@ -323,9 +305,8 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
                 activeProfile = fresh;
             }
 
-            binding.tvServerName.setText(activeProfile.serverName);
-            binding.tvConnectServerName.setText(activeProfile.serverName);
-            if (activeProfile.serverMotd != null) {
+            updateDrawerServerHeader(activeProfile);
+            binding.tvConnectServerName.setText(activeProfile.serverName);   if (activeProfile.serverMotd != null) {
                 binding.tvConnectMotd.setText(activeProfile.serverMotd);
             }
             binding.tvConnectStatus.setText(pc.statusDetail());
@@ -364,9 +345,15 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         } else if (event instanceof SessionEvent.PendingActionsChanged) {
             updateDisconnectedBanner();
         } else if (event instanceof SessionEvent.StateUpdated su) {
+            Profile fresh = repo.findProfile(eventPid);
+            if (fresh != null) {
+                activeProfile = fresh;
+                updateDrawerServerHeader(fresh);
+            }
             SessionState state = su.state();
             roomAdapter.submitList(state.rooms);
             userAdapter.submitList(state.users);
+
             boolean canShowRooms = repo.getPhase(activeProfile.profileId) == ConnectionPhase.CONNECTED_V1
                     || activeProfile.authState == Profile.AuthState.AUTHENTICATED;
             if (canShowRooms) {
@@ -431,6 +418,28 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             binding.btnAuthSubmit.setText(R.string.log_in);
             binding.btnAuthToggleMode.setText(R.string.sign_up_arrow);
         }
+    }
+
+    private void updateDrawerServerHeader(@Nullable Profile profile) {
+        if (profile == null) {
+            binding.tvServerName.setText(R.string.no_server);
+            Glide.with(binding.ivServerIcon).clear(binding.ivServerIcon);
+            binding.ivServerIcon.setImageResource(R.drawable.ic_launcher_foreground);
+            return;
+        }
+        String serverTitle = (profile.serverName != null && !profile.serverName.isEmpty())
+                ? profile.serverName
+                : profile.authority;
+        binding.tvServerName.setText(serverTitle);
+
+        String iconUrl = repo.getRoomCache().getServerIconUrl(profile);
+        Glide.with(binding.ivServerIcon)
+                .load(iconUrl)
+                .placeholder(R.drawable.ic_launcher_foreground)
+                .fallback(R.drawable.ic_launcher_foreground)
+                .error(R.drawable.ic_launcher_foreground)
+                .fitCenter()
+                .into(binding.ivServerIcon);
     }
 
     private void showWsError(String message) {
@@ -691,6 +700,7 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         activeProfile = target;
         profileStore.saveAndActivate(target);
         applyProfileAuthDefaults(target);
+        updateDrawerServerHeader(target);
 
         Fragment existing =
                 getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
@@ -792,6 +802,14 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             customWindowManager.dismissAll();
         }
         super.onDestroy();
+    }
+
+    @Override
+    protected void onThemeUpdated() {
+        if (binding != null) {
+            Glide.with(this).clear(binding.ivServerIcon);
+        }
+        Glide.get(this).clearMemory();
     }
 
 }

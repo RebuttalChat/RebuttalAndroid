@@ -2,6 +2,7 @@ package uk.co.rebuttalchat.rebuttal.settings;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 
 
 public final class ClientPreferences {
@@ -21,6 +22,7 @@ public final class ClientPreferences {
     private static final String KEY_NIGHT_PREF = "selected_night_pref";
     private static final String KEY_CHAT_LAYOUT = "chat_layout_mode";
     private final SharedPreferences prefs;
+    private final Context appCtx;
 
     public ThemeFamily getThemeFamily() {
         String raw = prefs.getString(KEY_THEME_FAMILY, ThemeFamily.BUBBLEGUM.name());
@@ -33,6 +35,7 @@ public final class ClientPreferences {
 
     public void setThemeFamily(ThemeFamily family) {
         prefs.edit().putString(KEY_THEME_FAMILY, family.name()).apply();
+        ThemeManager.onThemeChanged(appCtx);
     }
 
     public DarkPreference getNightPreference() {
@@ -44,8 +47,23 @@ public final class ClientPreferences {
         }
     }
 
+    public boolean isLightTheme() {
+        DarkPreference pref = getNightPreference();
+        if (pref == DarkPreference.LIGHT) {
+            return true;
+        }
+        if (pref == DarkPreference.DARK) {
+            return false;
+        }
+
+        int uiMode = appCtx.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        return uiMode != Configuration.UI_MODE_NIGHT_YES;
+    }
+
     public void setNightPreference(DarkPreference pref) {
         prefs.edit().putString(KEY_NIGHT_PREF, pref.name()).apply();
+        ThemeManager.onThemeChanged(appCtx);
     }
 
     public ThemeManager.ChatLayoutMode getChatLayoutMode() {
@@ -77,6 +95,7 @@ public final class ClientPreferences {
 
     public ClientPreferences(Context context) {
         this.prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.appCtx = context;
     }
 
     public boolean isBackgroundServiceEnabled() {

@@ -8,14 +8,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PersistableBundle;
 import android.provider.OpenableColumns;
 import android.text.format.DateFormat;
-import android.text.format.Formatter;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
@@ -25,13 +23,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.activity.EdgeToEdge;
-import androidx.activity.SystemBarStyle;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -62,9 +57,8 @@ import uk.co.rebuttalchat.rebuttal.connect.SessionEventListener;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.connect.SessionState;
 import uk.co.rebuttalchat.rebuttal.databinding.ActivityAccountSettingsBinding;
-import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 
-public final class AccountSettingsActivity extends AppCompatActivity
+public final class AccountSettingsActivity extends BaseThemedActivity
         implements SessionEventListener {
 
     private static final String EXTRA_PROFILE_ID = "profile_id";
@@ -106,12 +100,6 @@ public final class AccountSettingsActivity extends AppCompatActivity
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
-        ThemeManager.apply(this);
-        boolean isLight = ThemeManager.isLightTheme(this);
-        SystemBarStyle barStyle = isLight
-                ? SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                : SystemBarStyle.dark(Color.TRANSPARENT);
-        EdgeToEdge.enable(this, barStyle, barStyle);
         super.onCreate(savedInstanceState);
 
         String rawPid = getIntent().getStringExtra(EXTRA_PROFILE_ID);

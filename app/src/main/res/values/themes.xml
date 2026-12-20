@@ -15,6 +15,7 @@
         <item name="colorOnBackground">#3A1F36</item>
         <item name="android:fontFamily">cursive</item>
         <item name="fontFamily">cursive</item>
+        <item name="iconCurrentColor">#3A1F36</item>
     </style>
     <style name="Theme.Rebuttal.BubblegumDark" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:colorBackground">#16121E</item>
@@ -31,6 +32,7 @@
         <item name="colorOnBackground">#F2E4F7</item>
         <item name="android:fontFamily">cursive</item>
         <item name="fontFamily">cursive</item>
+        <item name="iconCurrentColor">#F2E4F7</item>
     </style>
     <style name="Theme.Rebuttal.Accounting" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:colorBackground">#FFFFFF</item>
@@ -47,6 +49,7 @@
         <item name="colorOnBackground">#2B2118</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="fontFamily">sans-serif</item>
+        <item name="iconCurrentColor">#2B2118</item>
     </style>
     <style name="Theme.Rebuttal.AccountingDark" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:colorBackground">#181411</item>
@@ -63,6 +66,7 @@
         <item name="colorOnBackground">#F2ECE1</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="fontFamily">sans-serif</item>
+        <item name="iconCurrentColor">#F2ECE1</item>
     </style>
     <style name="ShapeAppearance.Rebuttal.Sharp" parent="">
         <item name="cornerFamily">rounded</item>
@@ -91,6 +95,7 @@
         <item name="shapeAppearanceCornerMedium">@style/ShapeAppearance.Rebuttal.Sharp</item>
         <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.Rebuttal.Sharp</item>
         <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.Rebuttal.Sharp</item>
+        <item name="iconCurrentColor">#E6EDF3</item>
     </style>
     <style name="Theme.Rebuttal.AspiringWebDevLight" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:colorBackground">#FFFFFF</item>
@@ -115,5 +120,6 @@
         <item name="shapeAppearanceCornerMedium">@style/ShapeAppearance.Rebuttal.Sharp</item>
         <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.Rebuttal.Sharp</item>
         <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.Rebuttal.Sharp</item>
+        <item name="iconCurrentColor">#0F172A</item>
     </style>
 </resources>

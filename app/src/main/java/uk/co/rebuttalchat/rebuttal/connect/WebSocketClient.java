@@ -288,8 +288,13 @@ public final class WebSocketClient {
     }
     public void shutdown() {
         close();
-        httpClient.dispatcher().executorService().shutdown();
-        httpClient.connectionPool().evictAll();
+        java.util.concurrent.ExecutorService exec = httpClient.dispatcher().executorService();
+        exec.execute(() -> {
+            try {
+                httpClient.connectionPool().evictAll();
+            } catch (Exception ignored) {
+            }
+        });
+        exec.shutdown();
     }
-
 }

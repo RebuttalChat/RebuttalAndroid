@@ -7,30 +7,35 @@ import android.content.res.Resources;
 
 
 public final class ThemeManager {
-
-
-
     public enum ChatLayoutMode {
         BUBBLES,
         CLASSIC_LEFT
     }
+    public record AppliedTheme(ThemeFamily family, boolean isLight) {
+        public boolean isOutdated(Context context) {
+            ClientPreferences prefs = new ClientPreferences(context);
+            return family != prefs.getThemeFamily()
+                    || isLight != prefs.isLightTheme();
+        }
+    }
 
     private ThemeManager() {}
 
-    public static ThemeFamily getSavedFamily(Context context) {
-        return new ClientPreferences(context).getThemeFamily();
+    static void onThemeChanged(Context context) {
+        clearGlideMemoryCache(context);
     }
 
-    public static void saveFamily(Context context, ThemeFamily family) {
-        new ClientPreferences(context).setThemeFamily(family);
-    }
-
-    public static DarkPreference getNightPreference(Context context) {
-        return new ClientPreferences(context).getNightPreference();
-    }
-
-    public static void saveNightPreference(Context context, DarkPreference pref) {
-        new ClientPreferences(context).setNightPreference(pref);
+    private static void clearGlideMemoryCache(Context context) {
+        if (context == null) {
+            return;
+        }
+        Context appCtx = context.getApplicationContext();
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            com.bumptech.glide.Glide.get(appCtx).clearMemory();
+        } else {
+            new android.os.Handler(android.os.Looper.getMainLooper())
+                    .post(() -> com.bumptech.glide.Glide.get(appCtx).clearMemory());
+        }
     }
 
     public static ChatLayoutMode getChatLayoutMode(Context context) {
@@ -41,25 +46,12 @@ public final class ThemeManager {
         new ClientPreferences(context).setChatLayoutMode(mode);
     }
 
-    public static boolean isLightTheme(Context context) {
-        DarkPreference pref = getNightPreference(context);
-        if (pref == DarkPreference.LIGHT) {
-            return true;
-        }
-        if (pref == DarkPreference.DARK) {
-            return false;
-        }
+    public static AppliedTheme apply(Context context) {
+        ClientPreferences prefs = new ClientPreferences(context);
+        ThemeFamily family = prefs.getThemeFamily();
+        boolean isLight = prefs.isLightTheme();
 
-        int uiMode = Resources.getSystem().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK;
-        return uiMode != Configuration.UI_MODE_NIGHT_YES;
-    }
-
-    public static void apply(Context context) {
-        ThemeFamily family = getSavedFamily(context);
-        boolean isLight = isLightTheme(context);
         context.setTheme(isLight ? family.lightStyleRes : family.darkStyleRes);
+        return new AppliedTheme(family, isLight);
     }
-
-
 }

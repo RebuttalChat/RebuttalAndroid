@@ -417,6 +417,16 @@ public final class RebuttalConnectionService extends Service {
                 if (mc.client != holder[0]) {
                     return;
                 }
+                if (!serverName.isEmpty()) {
+                    mc.profile.serverName = serverName;
+                }
+                if (!motd.isEmpty()) {
+                    mc.profile.serverMotd = motd;
+                }
+                mc.profile.serverIconUrl = iconUrl;
+                roomCache.setServerIconUrl(mc.profile.profileId, iconUrl);
+                profileStore.save(mc.profile);
+
                 CredentialVault.SavedCredentials saved = credentialVault.getCredentials(mc.profile.profileId);
                 if (saved != null) {
                     updatePhase(mc, ConnectionPhase.AUTHENTICATING, "Login as " + saved.email() + "...");
@@ -425,6 +435,7 @@ public final class RebuttalConnectionService extends Service {
                     updatePhase(mc, ConnectionPhase.AWAITING_CREDENTIALS, "Connected");
                 }
             }
+
 
             @Override
             public void onTwoFactorRequired(@NonNull String message) {
@@ -694,8 +705,11 @@ public final class RebuttalConnectionService extends Service {
         } else if (packet instanceof V1StcUpdateServer srv) {
             mc.profile.serverName = srv.name();
             mc.profile.serverMotd = srv.message();
+            mc.profile.serverIconUrl = srv.img();
+            roomCache.setServerIconUrl(mc.profile.profileId, srv.img() != null ? srv.img() : "");
             profileStore.save(mc.profile);
         }
+
         repo.dispatchStateUpdated(mc.profile, state);
     }
 

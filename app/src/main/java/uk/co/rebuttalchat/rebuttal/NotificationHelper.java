@@ -348,8 +348,8 @@ public final class NotificationHelper {
         if (new ClientPreferences(ctx).isChatBubblesEnabled()) {
             Intent bubbleIntent = new Intent(ctx, BubbleChatActivity.class);
             bubbleIntent.setAction("uk.co.rebuttalchat.BUBBLE_" + profile.profileId + "_" + roomId);
-            bubbleIntent.putExtra(BubbleChatActivity.EXTRA_PROFILE_ID, profile.profileId.toString());
-            bubbleIntent.putExtra(BubbleChatActivity.EXTRA_ROOM_ID, roomId.toString());
+            bubbleIntent.putExtra(BubbleChatActivity.EXTRA_PROFILE_ID, profile.profileId.value());
+            bubbleIntent.putExtra(BubbleChatActivity.EXTRA_ROOM_ID, roomId.value());
             int bubbleReqCode = ("bubble_pi_" + profile.profileId + "_" + roomId).hashCode();
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT
                     | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
@@ -500,10 +500,10 @@ public final class NotificationHelper {
         Intent intent = new Intent(ctx, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (profile != null) {
-            intent.putExtra("profile_id", profile.profileId.toString());
+            intent.putExtra(MainActivity.EXTRA_PROFILE_ID, profile.profileId.value());
         }
         if (roomId != null) {
-            intent.putExtra("room_id", roomId.toString());
+            intent.putExtra(MainActivity.EXTRA_ROOM_ID, roomId.value());
         }
         int reqCode = ((profile != null ? profile.profileId : "") + "_" + (roomId != null ? roomId : "home")).hashCode();
         return PendingIntent.getActivity(
@@ -571,8 +571,8 @@ public final class NotificationHelper {
         String label = roomName + " (" + serverLabel + ")";
         Intent launchIntent = new Intent(ctx, MainActivity.class);
         launchIntent.setAction(Intent.ACTION_VIEW);
-        launchIntent.putExtra("profile_id", profile.profileId.toString());
-        launchIntent.putExtra("room_id", roomId.toString());
+        launchIntent.putExtra(MainActivity.EXTRA_PROFILE_ID, profile.profileId.value());
+        launchIntent.putExtra(MainActivity.EXTRA_ROOM_ID, roomId.value());
         ShortcutInfoCompat shortcut =
                 new ShortcutInfoCompat.Builder(ctx, shortcutId)
                         .setShortLabel(label)

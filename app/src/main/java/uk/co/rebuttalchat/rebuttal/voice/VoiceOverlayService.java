@@ -57,8 +57,7 @@ import uk.co.rebuttalchat.rebuttal.ui.ViewportListener;
 
 public class VoiceOverlayService extends Service implements VoiceStateListener, ViewportListener {
     private static final String VIEWPORT_SURFACE_KEY = "voice_overlay";
-    public static final String EXTRA_VOICE_PROFILE_ID = "extra_voice_profile_id";
-    public static final String EXTRA_VOICE_ROOM_ID = "extra_voice_room_id";
+
 
     private static final int REMOTE_CARD_WIDTH_DP = 148;
     private static final int SELF_CARD_WIDTH_DP = 120;
@@ -357,15 +356,13 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
         ProfileId profileId = voiceManager.getActiveProfileId();
         RoomId roomId = voiceManager.getActiveVoiceRoomId();
         if (profileId == null || roomId == null) {
-            stopSelf();
             return;
         }
         Intent intent = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(EXTRA_VOICE_PROFILE_ID, profileId.toString())
-                .putExtra(EXTRA_VOICE_ROOM_ID, roomId.toString());
+                .putExtra(MainActivity.EXTRA_PROFILE_ID, profileId.value())
+                .putExtra(MainActivity.EXTRA_ROOM_ID, roomId.value());
         startActivity(intent);
-        stopSelf();
     }
 
     @Override

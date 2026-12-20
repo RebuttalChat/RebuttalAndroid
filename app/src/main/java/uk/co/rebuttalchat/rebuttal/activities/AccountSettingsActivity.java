@@ -12,6 +12,7 @@ import androidx.core.view.WindowInsetsCompat;
 
 import uk.co.rebuttalchat.rebuttal.ProfileId;
 import uk.co.rebuttalchat.rebuttal.R;
+import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 
 public class AccountSettingsActivity extends AppCompatActivity {
     private static final String EXTRA_PROFILE_ID = "profile_id";
@@ -20,10 +21,11 @@ public class AccountSettingsActivity extends AppCompatActivity {
 
     public static Intent newIntent(Context context, ProfileId profileId) {
         return new Intent(context, AccountSettingsActivity.class)
-                .putExtra(EXTRA_PROFILE_ID, profileId.toString());
+                .putExtra(EXTRA_PROFILE_ID, profileId.value());
     }
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        ThemeManager.apply(this);
         super.onCreate(savedInstanceState);
         WindowCompat.enableEdgeToEdge(getWindow());
         setContentView(R.layout.activity_account_settings);

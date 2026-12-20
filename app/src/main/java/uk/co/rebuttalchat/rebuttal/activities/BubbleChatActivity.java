@@ -14,7 +14,9 @@ import android.widget.TextView;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.SystemBarStyle;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.IntentCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -24,6 +26,7 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.divider.MaterialDivider;
 
+import java.util.UUID;
 import uk.co.rebuttalchat.java.protocol.RoomId;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
 import uk.co.rebuttalchat.rebuttal.NotificationHelper;
@@ -111,8 +114,8 @@ public class BubbleChatActivity extends AppCompatActivity {
         btnExpand.setOnClickListener(v -> {
             Intent full = new Intent(this, MainActivity.class);
             full.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            full.putExtra("profile_id", profileId.toString());
-            full.putExtra("room_id", roomId.toString());
+            full.putExtra(MainActivity.EXTRA_PROFILE_ID, profileId.value());
+            full.putExtra(MainActivity.EXTRA_ROOM_ID, roomId.value());
             startActivity(full);
         });
 
@@ -165,20 +168,20 @@ public class BubbleChatActivity extends AppCompatActivity {
         }
     }
 
-    private boolean parseTargetFromIntent(Intent intent) {
-        if (intent == null) return false;
-        String rawPid = intent.getStringExtra(EXTRA_PROFILE_ID);
-        String rawRid = intent.getStringExtra(EXTRA_ROOM_ID);
-        if (rawPid == null || rawRid == null) return false;
-        try {
-            this.profileId = ProfileId.parse(rawPid);
-            this.roomId = RoomId.parse(rawRid);
-            return true;
-        } catch (IllegalArgumentException e) {
-            Log.w(TAG, "Invalid UUID in bubble", e);
+    private boolean parseTargetFromIntent(@Nullable Intent intent) {
+        if (intent == null) {
             return false;
         }
+        UUID rawProfile = IntentCompat.getSerializableExtra(intent, EXTRA_PROFILE_ID, UUID.class);
+        UUID rawRoom = IntentCompat.getSerializableExtra(intent, EXTRA_ROOM_ID, UUID.class);
+        if (rawProfile == null || rawRoom == null) {
+            return false;
+        }
+        this.profileId = ProfileId.of(rawProfile);
+        this.roomId = RoomId.of(rawRoom);
+        return true;
     }
+
 
     private void mountRoomFragment() {
         getSupportFragmentManager()

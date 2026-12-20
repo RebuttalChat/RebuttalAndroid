@@ -4,11 +4,14 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.SystemBarStyle;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.IntentCompat;
 import androidx.core.graphics.Insets;
@@ -19,6 +22,9 @@ import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.google.android.material.textfield.TextInputEditText;
+
+import java.util.List;
+import java.util.UUID;
 
 import uk.co.rebuttalchat.java.protocol.RoomId;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
@@ -41,14 +47,18 @@ import uk.co.rebuttalchat.rebuttal.settings.ThemeFamily;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 import uk.co.rebuttalchat.rebuttal.ui.AppViewportState;
 import uk.co.rebuttalchat.rebuttal.ui.ContextMenuHelper;
+import uk.co.rebuttalchat.rebuttal.ui.ProfileSwitcher;
 import uk.co.rebuttalchat.rebuttal.ui.RoomListAdapter;
 import uk.co.rebuttalchat.rebuttal.ui.SurfaceKind;
 import uk.co.rebuttalchat.rebuttal.ui.TextRoomFragment;
 import uk.co.rebuttalchat.rebuttal.ui.UserListAdapter;
 import uk.co.rebuttalchat.rebuttal.ui.VoiceLobbyFragment;
-import uk.co.rebuttalchat.rebuttal.voice.VoiceOverlayService;
 
 public class MainActivity extends AppCompatActivity implements SessionEventListener {
+    public static final String EXTRA_PROFILE_ID = "profile_id";
+    public static final String EXTRA_ROOM_ID = "room_id";
+    public static final String EXTRA_IMAGE_URI = "image_uri";
+
     private ActivityMainBinding binding;
     private SessionRepository repo;
     private ProfileStore profileStore;
@@ -116,7 +126,7 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         /* Room list */
         roomAdapter = new RoomListAdapter(room -> {
             binding.drawerLayout.closeDrawer(GravityCompat.START);
-            openRoom(room);
+            switchToRoom(room.id());
         });
         binding.rvRooms.setAdapter(roomAdapter);
         roomAdapter.setOnRoomLongClickListener((anchor, room) ->
@@ -155,7 +165,6 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             binding.tvConnectMotd.setText(activeProfile.serverMotd);
         }
 
-
         binding.rvRooms.setLayoutManager(new LinearLayoutManager(this));
         binding.rvOpenWindows.setLayoutManager(new LinearLayoutManager(this));
         binding.rvUsers.setLayoutManager(new LinearLayoutManager(this));
@@ -188,10 +197,20 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         });
 
         setupAuthForm();
+        setupProfileSwitcher();
 
-        consumeLaunchExtras(getIntent());
-
+        if (savedInstanceState == null) {
+            consumeLaunchExtras(getIntent());
+        }
     }
+
+    @Override
+    protected void onNewIntent(@NonNull Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        consumeLaunchExtras(intent);
+    }
+
 
     private void applySystemBarInsets() {
         final int drawerPadPx = Math.round(12 * getResources().getDisplayMetrics().density);
@@ -328,19 +347,10 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             SessionState state = su.state();
             roomAdapter.submitList(state.rooms);
             userAdapter.submitList(state.users);
-
             boolean canShowRooms = repo.getPhase(activeProfile.profileId) == ConnectionPhase.CONNECTED_V1
                     || activeProfile.authState == Profile.AuthState.AUTHENTICATED;
-
             if (canShowRooms) {
-                if (pendingDestinationRoomId != null) {
-                    V1SharedRoom targetRoom = state.findRoom(pendingDestinationRoomId);
-                    if (targetRoom != null) {
-                        applyPendingDestination(targetRoom);
-                        return;
-                    }
-                }
-
+                ensureAnyRoomSelected();
             }
         } else if (event instanceof SessionEvent.ConnectionError err) {
             if (err.error() != null) {
@@ -427,22 +437,7 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         super.onDestroy();
     }
 
-    private void applyPendingDestination(V1SharedRoom targetRoom) {
-        Uri uri = pendingSharedImageUri;
-        pendingDestinationRoomId = null;
-        pendingSharedImageUri = null;
-
-        openRoom(targetRoom);
-        if (uri != null) {
-            getSupportFragmentManager().executePendingTransactions();
-            Fragment f = getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
-            if (f instanceof TextRoomFragment textFrag) {
-                textFrag.attachImageUri(uri);
-            }
-        }
-    }
-
-    private void openRoom(V1SharedRoom room) {
+    private void renderRoom(V1SharedRoom room) {
         ProfileId boundProfileId = activeProfile.profileId;
         displayedProfileId = boundProfileId;
         displayedRoomId = room.id();
@@ -479,6 +474,63 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         binding.cardWsError.setVisibility(View.GONE);
         updateAuthFormVisibility();
     }
+
+    private void setupProfileSwitcher() {
+        binding.btnSwitchProfile.setOnClickListener(v -> {
+            binding.drawerLayout.closeDrawer(GravityCompat.START);
+            ProfileSwitcher sheet = new ProfileSwitcher();
+            sheet.setCallbacks(new ProfileSwitcher.Callbacks() {
+                @Override
+                public void onProfileSelected(Profile profile) {
+                    activeProfile = profile;
+                    profileStore.saveAndActivate(profile);
+                    applyProfileAuthDefaults(profile);
+
+                    Fragment existing =
+                            getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
+                    if (existing != null) {
+                        getSupportFragmentManager().beginTransaction().remove(existing).commitNow();
+                    }
+
+                    binding.roomFragmentContainer.setVisibility(View.GONE);
+                    binding.emptyCenterPlaceholder.setVisibility(View.VISIBLE);
+                    binding.emptyCenterPlaceholder.setText(R.string.connecting);
+                    roomAdapter.submitList(List.of());
+                    userAdapter.submitList(List.of());
+
+                    String headerTitle = profile.serverName != null ? profile.serverName : profile.authority;
+                    binding.topAppBar.setTitle(headerTitle);
+
+                    refreshOpenWindowsList();
+                    repo.switchProfile(profile);
+                }
+                @Override
+                public void onProfileLoggedOut(Profile profile) {
+                    repo.dispatch(new SessionAction.Logout(profile.profileId));
+                    recreate();
+                }
+
+                @Override
+                public void onProfileDeleted(Profile profile) {
+                    Profile next = profileStore.getActive();
+                    if (next == null) {
+                        startActivity(new Intent(MainActivity.this, AddProfileActivity.class));
+                        finish();
+                    } else {
+                        recreate();
+                    }
+                }
+
+                @Override
+                public void onAddProfileRequested() {
+                    startActivity(new Intent(MainActivity.this, AddProfileActivity.class));
+                }
+
+            });
+            sheet.show(getSupportFragmentManager(), "profile_switcher");
+        });
+    }
+
 
     private void setupAuthForm() {
         applyProfileAuthDefaults(activeProfile);
@@ -538,53 +590,20 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         return et.getText() == null ? "" : et.getText().toString().trim();
     }
 
-    private void consumeLaunchExtras(Intent intent) {
+    private void consumeLaunchExtras(@Nullable Intent intent) {
         if (intent == null) {
+            Log.i("Main", "consumeLaunchExtras: intent is null");
             return;
         }
+        UUID pidUuid = IntentCompat.getSerializableExtra(intent, EXTRA_PROFILE_ID, UUID.class);
+        UUID ridUuid = IntentCompat.getSerializableExtra(intent, EXTRA_ROOM_ID, UUID.class);
+        Uri imageUri = IntentCompat.getParcelableExtra(intent, EXTRA_IMAGE_URI, Uri.class);
+        Log.i("Main", "consumeLaunchExtras: action=" + intent.getAction()
+                + " pid=" + pidUuid + " rid=" + ridUuid + " uri=" + imageUri
+                + " extras=" + intent.getExtras());
 
-        String rawProfileId = intent.getStringExtra(ShareTargetActivity.EXTRA_SHARE_PROFILE_ID);
-        if (rawProfileId == null) {
-            rawProfileId = intent.getStringExtra(VoiceOverlayService.EXTRA_VOICE_PROFILE_ID);
-        }
-        if (rawProfileId == null) {
-            rawProfileId = intent.getStringExtra("profile_id");
-        }
-
-        String rawRoomId = intent.getStringExtra(ShareTargetActivity.EXTRA_SHARE_ROOM_ID);
-        if (rawRoomId == null) {
-            rawRoomId = intent.getStringExtra(VoiceOverlayService.EXTRA_VOICE_ROOM_ID);
-        }
-        if (rawRoomId == null) {
-            rawRoomId = intent.getStringExtra("room_id");
-        }
-
-        Uri imageUri = IntentCompat.getParcelableExtra(
-                intent, ShareTargetActivity.EXTRA_SHARE_IMAGE_URI, Uri.class);
-
-
-        intent.removeExtra(ShareTargetActivity.EXTRA_SHARE_PROFILE_ID);
-        intent.removeExtra(ShareTargetActivity.EXTRA_SHARE_ROOM_ID);
-        intent.removeExtra(ShareTargetActivity.EXTRA_SHARE_IMAGE_URI);
-        intent.removeExtra(VoiceOverlayService.EXTRA_VOICE_PROFILE_ID);
-        intent.removeExtra(VoiceOverlayService.EXTRA_VOICE_ROOM_ID);
-        intent.removeExtra("profile_id");
-        intent.removeExtra("room_id");
-
-        ProfileId profileId = null;
-        if (rawProfileId != null) {
-            try {
-                profileId = ProfileId.parse(rawProfileId);
-            } catch (IllegalArgumentException ignored) {
-            }
-        }
-        RoomId roomId = null;
-        if (rawRoomId != null) {
-            try {
-                roomId = RoomId.parse(rawRoomId);
-            } catch (IllegalArgumentException ignored) {
-            }
-        }
+        ProfileId profileId = pidUuid != null ? ProfileId.of(pidUuid) : null;
+        RoomId roomId = ridUuid != null ? RoomId.of(ridUuid) : null;
 
         if (profileId == null && roomId == null && imageUri == null) {
             return;
@@ -597,37 +616,119 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             pendingSharedImageUri = imageUri;
         }
 
-        Profile target = profileId != null ? repo.findProfile(profileId) : activeProfile;
+        switchToProfile(profileId);
+        switchToRoom(roomId);
+    }
+
+    private void switchToProfile(@Nullable ProfileId targetId) {
+        if (targetId == null) {
+            return;
+        }
+        Profile target = repo.findProfile(targetId);
         if (target == null) {
             return;
         }
+        if (activeProfile != null && activeProfile.profileId.equals(target.profileId)) {
+            return;
+        }
 
-        boolean switchingProfile = activeProfile == null || !activeProfile.profileId.equals(target.profileId);
-        if (switchingProfile) {
-            activeProfile = target;
-            profileStore.saveAndActivate(target);
-            applyProfileAuthDefaults(target);
+        displayedProfileId = null;
+        displayedRoomId = null;
+        AppViewportState.getInstance().clearSurface(viewportSurfaceKey);
 
-            Fragment existing =
-                    getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
-            if (existing != null) {
-                getSupportFragmentManager().beginTransaction().remove(existing).commitNow();
-            }
-            binding.roomFragmentContainer.setVisibility(View.GONE);
-            binding.emptyCenterPlaceholder.setVisibility(View.VISIBLE);
-            binding.emptyCenterPlaceholder.setText(R.string.connecting);
-            binding.topAppBar.setTitle(target.serverName != null ? target.serverName : target.authority);
+        activeProfile = target;
+        profileStore.saveAndActivate(target);
+        applyProfileAuthDefaults(target);
 
-            repo.switchProfile(target);
-        } else if (repo.getPhase(target.profileId) == ConnectionPhase.CONNECTED_V1
-                && pendingDestinationRoomId != null) {
-            V1SharedRoom targetRoom =
-                    repo.getSessionState(target.profileId).findRoom(pendingDestinationRoomId);
-            if (targetRoom != null) {
-                applyPendingDestination(targetRoom);
+        Fragment existing =
+                getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
+        if (existing != null) {
+            getSupportFragmentManager().beginTransaction().remove(existing).commitNow();
+        }
+        binding.roomFragmentContainer.setVisibility(View.GONE);
+        binding.emptyCenterPlaceholder.setVisibility(View.VISIBLE);
+        binding.emptyCenterPlaceholder.setText(R.string.connecting);
+        binding.topAppBar.setTitle(target.serverName != null ? target.serverName : target.authority);
+        roomAdapter.submitList(List.of());
+        userAdapter.submitList(List.of());
+
+        repo.switchProfile(target);
+        ensureAnyRoomSelected();
+    }
+
+    private void switchToRoom(@Nullable RoomId targetRoomId) {
+        if (targetRoomId == null || activeProfile == null) {
+            return;
+        }
+        SessionState state = repo.getSessionState(activeProfile.profileId);
+        if (state == null) {
+            return;
+        }
+        V1SharedRoom targetRoom = state.findRoom(targetRoomId);
+        if (targetRoom == null) {
+            return;
+        }
+
+        Uri pendingUri = null;
+        if (targetRoom.id().equals(pendingDestinationRoomId)) {
+            pendingDestinationRoomId = null;
+            pendingUri = pendingSharedImageUri;
+            pendingSharedImageUri = null;
+        }
+
+        boolean alreadyOpen = activeProfile.profileId.equals(displayedProfileId)
+                && targetRoomId.equals(displayedRoomId)
+                && getSupportFragmentManager().findFragmentById(R.id.room_fragment_container) != null;
+
+        if (!alreadyOpen) {
+            renderRoom(targetRoom);
+        } else {
+            binding.drawerLayout.closeDrawer(GravityCompat.START);
+        }
+
+        if (pendingUri != null) {
+            getSupportFragmentManager().executePendingTransactions();
+            Fragment f = getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
+            if (f instanceof TextRoomFragment textFrag) {
+                textFrag.attachImageUri(pendingUri);
             }
         }
     }
 
+    private void ensureAnyRoomSelected() {
+        if (activeProfile == null) {
+            return;
+        }
+        SessionState state = repo.getSessionState(activeProfile.profileId);
+        if (state == null || state.rooms.isEmpty()) {
+            return;
+        }
+
+        if (pendingDestinationRoomId != null && state.findRoom(pendingDestinationRoomId) != null) {
+            switchToRoom(pendingDestinationRoomId);
+            return;
+        }
+
+        Fragment current =
+                getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
+        boolean currentStillValid = current != null
+                && activeProfile.profileId.equals(displayedProfileId)
+                && displayedRoomId != null
+                && state.findRoom(displayedRoomId) != null;
+        if (currentStillValid) {
+            return;
+        }
+
+        for (V1SharedRoom r : state.rooms) {
+            if (r.type() == V1SharedRoomType.TEXT) {
+                renderRoom(r);
+                return;
+            }
+        }
+    }
+
+    private void refreshOpenWindowsList() {
+        // TODO
+    }
 
 }

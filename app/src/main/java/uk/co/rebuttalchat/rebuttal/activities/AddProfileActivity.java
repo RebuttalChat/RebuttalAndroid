@@ -81,6 +81,7 @@ public class AddProfileActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        ThemeManager.apply(this);
         super.onCreate(savedInstanceState);
         binding = ActivityAddProfileBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
@@ -157,7 +158,7 @@ public class AddProfileActivity extends AppCompatActivity {
 
         Intent intent = new Intent(this, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        intent.putExtra("profile_id", profile.profileId);
+        intent.putExtra(MainActivity.EXTRA_PROFILE_ID, profile.profileId.value());
         startActivity(intent);
         finish();
     }

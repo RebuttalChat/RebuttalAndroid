@@ -772,7 +772,6 @@ public final class VoiceSessionManager {
         PeerSession session = new PeerSession(remotePeerId, isImpolite, pc);
         holder[0] = session;
         peerConnections.put(remotePeerId, session);
-// CLIENT.md §4.1: Impolite establishes audio + main video transceivers and sends initial SDP offer
         if (isImpolite) {
             RtpTransceiver.RtpTransceiverInit init = new RtpTransceiver.RtpTransceiverInit(
                     RtpTransceiver.RtpTransceiverDirection.SEND_RECV);

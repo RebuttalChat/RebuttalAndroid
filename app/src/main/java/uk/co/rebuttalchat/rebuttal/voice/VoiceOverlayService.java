@@ -502,7 +502,7 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
             detachVideoTrack();
             videoRenderer.setVisibility(View.GONE);
             avatarView.setVisibility(View.VISIBLE);
-            avatarView.setImageResource(android.R.drawable.sym_def_app_icon);
+            avatarView.setImageResource(R.drawable.ic_launcher_foreground);
             nameBadge.setText(R.string.in_voice);
             return;
         }
@@ -539,10 +539,10 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
                 Glide.with(this)
                         .load(avatarUrl)
                         .circleCrop()
-                        .placeholder(android.R.drawable.sym_def_app_icon)
+                        .placeholder(R.drawable.ic_launcher_foreground)
                         .into(avatarView);
             } else {
-                avatarView.setImageResource(android.R.drawable.sym_def_app_icon);
+                avatarView.setImageResource(R.drawable.ic_launcher_foreground);
             }
         }
     }

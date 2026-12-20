@@ -33,13 +33,6 @@
                 android:textColor="?attr/colorPrimary"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/tv_classic_idx"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:textAppearance="?attr/textAppearanceLabelSmall"
-                android:alpha="0.65" />
         </LinearLayout>
 
         <TextView
@@ -54,6 +47,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:adjustViewBounds="true"
+            android:contentDescription="@string/image_attachment"
             android:maxWidth="240dp"
             android:maxHeight="260dp"
             android:scaleType="fitCenter"

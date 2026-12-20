@@ -88,6 +88,7 @@
             android:background="@android:color/transparent"
             android:hint="@string/message"
             android:imeOptions="actionSend"
+            android:importantForAutofill="no"
             android:inputType="textCapSentences|textMultiLine"
             android:maxLines="4"
             android:paddingHorizontal="8dp"

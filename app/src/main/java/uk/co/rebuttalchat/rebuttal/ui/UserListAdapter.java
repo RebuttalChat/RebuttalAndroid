@@ -8,6 +8,7 @@ import com.bumptech.glide.Glide;
 import java.util.Collections;
 import java.util.List;
 import uk.co.rebuttalchat.java.protocol.V1SharedUser;
+import uk.co.rebuttalchat.rebuttal.R;
 import uk.co.rebuttalchat.rebuttal.databinding.ItemUserBinding;
 
 public final class UserListAdapter extends RecyclerView.Adapter<UserListAdapter.VH> {
@@ -38,10 +39,10 @@ public final class UserListAdapter extends RecyclerView.Adapter<UserListAdapter.
             Glide.with(holder.b.ivUserAvatar)
                     .load(user.avatar())
                     .circleCrop()
-                    .placeholder(android.R.drawable.sym_def_app_icon)
+                    .placeholder(R.drawable.ic_launcher_foreground)
                     .into(holder.b.ivUserAvatar);
         } else {
-            holder.b.ivUserAvatar.setImageResource(android.R.drawable.sym_def_app_icon);
+            holder.b.ivUserAvatar.setImageResource(R.drawable.ic_launcher_foreground);
         }
         holder.itemView.setOnClickListener(v -> {
             if (clickListener != null) {

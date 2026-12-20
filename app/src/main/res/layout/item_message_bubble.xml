@@ -44,6 +44,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:adjustViewBounds="true"
+            android:contentDescription="@string/image_attachment"
             android:maxWidth="240dp"
             android:maxHeight="260dp"
             android:scaleType="fitCenter"

@@ -361,9 +361,15 @@ public final class VoiceLobbyFragment extends Fragment
 
             LobbyEntryBuilder entry = grouped.computeIfAbsent(key, k -> new LobbyEntryBuilder(baseName, resolvedAvatar));
             entry.count++;
-            if (talking) entry.anyTalking = true;
-            if (webcam) entry.anyWebcam = true;
-            if (livestreaming) entry.anyLivestream = true;
+            if (talking) {
+                entry.anyTalking = true;
+            }
+            if (webcam) {
+                entry.anyWebcam = true;
+            }
+            if (livestreaming) {
+                entry.anyLivestream = true;
+            }
         }
 
         List<LobbyEntry> displayList = new ArrayList<>(grouped.size());
@@ -418,10 +424,10 @@ public final class VoiceLobbyFragment extends Fragment
                 Glide.with(holder.b.ivUserAvatar)
                         .load(entry.avatarUrl())
                         .circleCrop()
-                        .placeholder(android.R.drawable.sym_def_app_icon)
+                        .placeholder(R.drawable.ic_launcher_foreground)
                         .into(holder.b.ivUserAvatar);
             } else {
-                holder.b.ivUserAvatar.setImageResource(android.R.drawable.sym_def_app_icon);
+                holder.b.ivUserAvatar.setImageResource(R.drawable.ic_launcher_foreground);
             }
         }
 

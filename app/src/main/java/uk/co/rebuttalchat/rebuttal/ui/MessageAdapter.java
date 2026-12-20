@@ -122,23 +122,24 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         }
     }
 
-    private int updateMessageInternal(V1SharedMessageReal msg) {
+    private void updateMessageInternal(V1SharedMessageReal msg) {
         if (msg.idx() != null) {
             for (int i = 0; i < messages.size(); i++) {
                 Integer currentIdx = messages.get(i).idx();
                 if (currentIdx != null && currentIdx.equals(msg.idx())) {
                     messages.set(i, msg);
-                    return i;
+                    return;
                 }
             }
         }
         messages.add(msg);
-        return -1;
     }
 
     public Integer getOldestIdx() {
         for (V1SharedMessageReal m : messages) {
-            if (m.idx() != null) return m.idx();
+            if (m.idx() != null) {
+                return m.idx();
+            }
         }
         return null;
     }
@@ -179,9 +180,8 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         Object item = displayItems.get(position);
         if (holder instanceof GapVH gvh && item instanceof SegmentGap gap) {
             int count = gap.missingCount();
-            gvh.tv.setText(isOnline
-                    ? ("Loading " + count + (count == 1 ? " missing message…" : " missing messages…"))
-                    : (count + (count == 1 ? " message not cached (offline)" : " messages not cached (offline)")));
+            int pluralRes = isOnline ? R.plurals.loading_missing_messages : R.plurals.uncached_messages;
+            gvh.tv.setText(holder.itemView.getContext().getResources().getQuantityString(pluralRes, count, count));
             if (isOnline && gapListener != null) {
                 gapListener.onSegmentGapVisible(gap);
             }
@@ -231,7 +231,6 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
             );
         } else if (holder instanceof ClassicVH cvh) {
             cvh.b.tvClassicSender.setText(senderName);
-            cvh.b.tvClassicIdx.setText(msg.idx() != null ? ("#" + msg.idx()) : "");
             loadAvatar(cvh.b.ivClassicAvatar, avatarUrl);
 
             bindTextAndAttachments(
@@ -282,7 +281,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         String url = msg.url();
         if (url != null && !url.isEmpty()) {
             tvLink.setVisibility(View.VISIBLE);
-            tvLink.setText("🔗 " + url);
+            tvLink.setText(url);
             String resolvedUrl = resolveAssetUrl(url);
             tvLink.setOnClickListener(v -> openExternalUrl(ctx, resolvedUrl));
         } else {
@@ -292,7 +291,9 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
     }
 
     private String resolveAssetUrl(String raw) {
-        if (raw.startsWith("https://") || raw.startsWith("http://")) return raw;
+        if (raw.startsWith("https://") || raw.startsWith("http://")) {
+            return raw;
+        }
         try {
             return ServerEndpoint.parse(serverAuthority).resolveHttpsAsset(raw);
         } catch (Exception e) {
@@ -301,8 +302,12 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
     }
 
     private String resolveSenderName(V1SharedMessageReal msg) {
-        if (msg.userName() != null && !msg.userName().isEmpty()) return msg.userName();
-        if (msg.userId() != null && sessionState != null) return sessionState.findUserName(msg.userId());
+        if (msg.userName() != null && !msg.userName().isEmpty()) {
+            return msg.userName();
+        }
+        if (msg.userId() != null && sessionState != null) {
+            return sessionState.findUserName(msg.userId());
+        }
         return "System";
     }
 
@@ -314,7 +319,9 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         if (isWebhookMessage(msg)) {
             return (msg.img() != null && !msg.img().isEmpty()) ? resolveAssetUrl(msg.img()) : null;
         }
-        if (msg.userId() == null || sessionState == null) return null;
+        if (msg.userId() == null || sessionState == null) {
+            return null;
+        }
         for (V1SharedUser u : sessionState.users) {
             if (u.id().equals(msg.userId())) {
                 return u.avatar() != null ? resolveAssetUrl(u.avatar()) : null;
@@ -329,10 +336,10 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
             Glide.with(target)
                     .load(url)
                     .circleCrop()
-                    .placeholder(android.R.drawable.sym_def_app_icon)
+                    .placeholder(R.drawable.ic_launcher_foreground)
                     .into(target);
         } else {
-            target.setImageResource(android.R.drawable.sym_def_app_icon);
+            target.setImageResource(R.drawable.ic_launcher_foreground);
         }
     }
 

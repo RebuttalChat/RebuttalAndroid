@@ -335,7 +335,7 @@ public final class NotificationHelper {
         }
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setSmallIcon(R.drawable.ic_notification_generic)
                 .setContentTitle(roomName)
                 .setContentText(summaryText)
                 .setStyle(style)
@@ -396,7 +396,7 @@ public final class NotificationHelper {
         }
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setSmallIcon(R.drawable.ic_notification_generic)
                 .setContentTitle(roomName)
                 .setContentText(latest.senderName() + ": " + latest.content())
                 .setStyle(style)

@@ -204,6 +204,7 @@
     <string name="trust_continue"><![CDATA[Trust & Continue]]></string>
     <string name="could_not_reach_server">Could not reach server: %s</string>
     <string name="scan_an_invite_qr_code">Scan an invite QR code</string>
+    <string name="close">Close</string>
     <plurals name="loading_missing_messages">
         <item quantity="one">Loading %d missing message…</item>
         <item quantity="other">Loading %d missing messages…</item>
@@ -213,4 +214,5 @@
         <item quantity="one">%d message not cached</item>
         <item quantity="other">%d messages not cached</item>
     </plurals>
+    <string name="slider_label_with_value">%1$s: %2$s</string>
 </resources>

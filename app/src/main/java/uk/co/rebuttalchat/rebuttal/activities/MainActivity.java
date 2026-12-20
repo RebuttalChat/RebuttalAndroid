@@ -21,6 +21,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 
 import java.util.List;
@@ -33,6 +34,7 @@ import uk.co.rebuttalchat.rebuttal.NotificationHelper;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
 import uk.co.rebuttalchat.rebuttal.R;
 import uk.co.rebuttalchat.rebuttal.connect.ConnectionPhase;
+import uk.co.rebuttalchat.rebuttal.connect.PendingAction;
 import uk.co.rebuttalchat.rebuttal.connect.PendingActionOutbox;
 import uk.co.rebuttalchat.rebuttal.connect.Profile;
 import uk.co.rebuttalchat.rebuttal.connect.ProfileStore;
@@ -53,6 +55,8 @@ import uk.co.rebuttalchat.rebuttal.ui.SurfaceKind;
 import uk.co.rebuttalchat.rebuttal.ui.TextRoomFragment;
 import uk.co.rebuttalchat.rebuttal.ui.UserListAdapter;
 import uk.co.rebuttalchat.rebuttal.ui.VoiceLobbyFragment;
+import uk.co.rebuttalchat.rebuttal.ui.windows.CustomWindowManager;
+import uk.co.rebuttalchat.rebuttal.ui.windows.OpenWindowsAdapter;
 
 public class MainActivity extends AppCompatActivity implements SessionEventListener {
     public static final String EXTRA_PROFILE_ID = "profile_id";
@@ -77,6 +81,8 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
 
     private RoomListAdapter roomAdapter;
     private UserListAdapter userAdapter;
+    private CustomWindowManager customWindowManager;
+    private OpenWindowsAdapter openWindowsAdapter;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -157,6 +163,21 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
                     : null;
             ContextMenuHelper.showUserMenu(this, anchor, activeProfile.profileId, user, mentionAction);
         });
+
+        /* Window list */
+        customWindowManager = new CustomWindowManager(this);
+        customWindowManager.setOnWindowsChangedListener(this::refreshOpenWindowsList);
+
+        openWindowsAdapter = new OpenWindowsAdapter(win -> {
+            binding.drawerLayout.closeDrawer(GravityCompat.START);
+            customWindowManager.reopenWindow(win.profileId(), win.windowId());
+        });
+        binding.rvOpenWindows.setAdapter(openWindowsAdapter);
+        refreshOpenWindowsList();
+
+        /* Show user pending actions when offline */
+        binding.bannerDisconnected.setOnClickListener(v -> showPendingActionsDialog());
+
 
         binding.tvServerName.setText(activeProfile.serverName);
         binding.topAppBar.setTitle(activeProfile.serverName);
@@ -277,11 +298,18 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         ProfileId eventPid = event.profileId();
 
         if (event instanceof SessionEvent.CustomWindowOpened opened) {
-            // TODO
+            if (customWindowManager != null) {
+                Profile target = repo.findProfile(eventPid);
+                if (target != null) {
+                    customWindowManager.presentWindow(target, opened.window());
+                }
+            }
             return;
         }
         if (event instanceof SessionEvent.CustomWindowClosed closed) {
-            // TODO
+            if (customWindowManager != null) {
+                customWindowManager.closeWindow(eventPid, closed.windowId());
+            }
             return;
         }
 
@@ -305,7 +333,7 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
             boolean isAuthenticatedSession = (activeProfile.authState == Profile.AuthState.AUTHENTICATED);
 
             switch (pc.phase()) {
-                case CONNECTING_SOCKET, AUTHENTICATING -> {
+                case CONNECTING_SOCKET, AUTHENTICATING, DISCONNECTED -> {
                     if (isAuthenticatedSession) {
                         showPostLoginState();
                     } else {
@@ -330,14 +358,6 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
                     binding.cardWsError.setVisibility(View.GONE);
                     binding.emptyCenterPlaceholder.setText(R.string.loading_rooms);
                     showPostLoginState();
-                }
-                case DISCONNECTED -> {
-                    if (isAuthenticatedSession) {
-                        showPostLoginState();
-                    } else {
-                        showPreLoginState();
-                        binding.btnAuthSubmit.setEnabled(false);
-                    }
                 }
             }
             updateDisconnectedBanner();
@@ -418,6 +438,43 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         binding.tvWsError.setText(message);
     }
 
+    private void showPendingActionsDialog() {
+        if (activeProfile == null) {
+            return;
+        }
+        ProfileId pid = activeProfile.profileId;
+        PendingActionOutbox outbox = new PendingActionOutbox(this);
+        List<PendingAction> items = outbox.listForProfile(pid);
+        if (items.isEmpty()) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Pending Actions")
+                    .setMessage("Some actions can be kept and performed on next reconnect.")
+                    .setPositiveButton("Close", null)
+                    .show();
+            return;
+        }
+
+        CharSequence[] labels = new CharSequence[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            labels[i] = "• " + items.get(i).description() + "  (tap to remove)";
+        }
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Pending Actions (" + items.size() + ")")
+                .setItems(labels, (dialog, which) -> {
+                    if (which >= 0 && which < items.size()) {
+                        outbox.removeAction(pid, items.get(which).actionId());
+                        updateDisconnectedBanner();
+                        if (outbox.getCount(pid) > 0) {
+                            showPendingActionsDialog();
+                        }
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+
     private static String describeCloseCode(int code, String reason) {
         String label = switch (code) {
             case 1000 -> "Normal closure";
@@ -430,11 +487,6 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
         };
         String suffix = (reason != null && !reason.isEmpty()) ? (": " + reason) : "";
         return "Close " + code + " (" + label + ")" + suffix;
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
     }
 
     private void renderRoom(V1SharedRoom room) {
@@ -728,7 +780,18 @@ public class MainActivity extends AppCompatActivity implements SessionEventListe
     }
 
     private void refreshOpenWindowsList() {
-        // TODO
+        if (openWindowsAdapter == null || customWindowManager == null || activeProfile == null) {
+            return;
+        }
+        openWindowsAdapter.submitList(customWindowManager.getWindowsForProfile(activeProfile.profileId));
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (customWindowManager != null) {
+            customWindowManager.dismissAll();
+        }
+        super.onDestroy();
     }
 
 }

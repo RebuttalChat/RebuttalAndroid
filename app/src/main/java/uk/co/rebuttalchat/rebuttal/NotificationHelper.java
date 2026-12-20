@@ -17,6 +17,7 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Looper;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -291,6 +292,7 @@ public final class NotificationHelper {
         try {
             notifyRoomLatestInternal(ctx, profile, roomId, roomName, latest, unreadCount, mode);
         } catch (Throwable t) {
+            Log.e("Notif", "failed", t);
         }
     }
 
@@ -337,6 +339,7 @@ public final class NotificationHelper {
                 .setContentTitle(roomName)
                 .setContentText(summaryText)
                 .setStyle(style)
+                .setGroup("conv_" + profile.profileId + "_" + roomId)
                 .setNumber(Math.max(1, unreadCount))
                 .setAutoCancel(true)
                 .setContentIntent(pi);
@@ -571,8 +574,9 @@ public final class NotificationHelper {
         String label = roomName + " (" + serverLabel + ")";
         Intent launchIntent = new Intent(ctx, MainActivity.class);
         launchIntent.setAction(Intent.ACTION_VIEW);
-        launchIntent.putExtra(MainActivity.EXTRA_PROFILE_ID, profile.profileId.value());
-        launchIntent.putExtra(MainActivity.EXTRA_ROOM_ID, roomId.value());
+        launchIntent.putExtra(MainActivity.EXTRA_PROFILE_ID, profile.profileId.toString());
+        launchIntent.putExtra(MainActivity.EXTRA_ROOM_ID, roomId.toString());
+
         ShortcutInfoCompat shortcut =
                 new ShortcutInfoCompat.Builder(ctx, shortcutId)
                         .setShortLabel(label)

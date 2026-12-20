@@ -1,18 +1,14 @@
 package uk.co.rebuttalchat.rebuttal.activities;
 
 import android.content.Intent;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 
-import androidx.activity.EdgeToEdge;
-import androidx.activity.SystemBarStyle;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.IntentCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.GravityCompat;
@@ -46,8 +42,6 @@ import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.connect.SessionState;
 import uk.co.rebuttalchat.rebuttal.databinding.ActivityMainBinding;
 import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
-import uk.co.rebuttalchat.rebuttal.settings.ThemeFamily;
-import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 import uk.co.rebuttalchat.rebuttal.ui.AppViewportState;
 import uk.co.rebuttalchat.rebuttal.ui.ContextMenuHelper;
 import uk.co.rebuttalchat.rebuttal.ui.ProfileSwitcher;
@@ -656,8 +650,8 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             Log.i("Main", "consumeLaunchExtras: intent is null");
             return;
         }
-        UUID pidUuid = IntentCompat.getSerializableExtra(intent, EXTRA_PROFILE_ID, UUID.class);
-        UUID ridUuid = IntentCompat.getSerializableExtra(intent, EXTRA_ROOM_ID, UUID.class);
+        UUID pidUuid = extractUuidExtra(intent, EXTRA_PROFILE_ID);
+        UUID ridUuid = extractUuidExtra(intent, EXTRA_ROOM_ID);
         Uri imageUri = IntentCompat.getParcelableExtra(intent, EXTRA_IMAGE_URI, Uri.class);
         Log.i("Main", "consumeLaunchExtras: action=" + intent.getAction()
                 + " pid=" + pidUuid + " rid=" + ridUuid + " uri=" + imageUri
@@ -680,6 +674,20 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         switchToProfile(profileId);
         switchToRoom(roomId);
     }
+
+    @Nullable
+    private static UUID extractUuidExtra(@NonNull Intent intent, @NonNull String key) {
+        String str = intent.getStringExtra(key);
+        if (str != null && !str.isEmpty()) {
+            try {
+                return UUID.fromString(str);
+            } catch (IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+        return IntentCompat.getSerializableExtra(intent, key, UUID.class);
+    }
+
 
     private void switchToProfile(@Nullable ProfileId targetId) {
         if (targetId == null) {

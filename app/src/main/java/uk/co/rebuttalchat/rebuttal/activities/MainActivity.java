@@ -14,6 +14,7 @@ import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.Lifecycle;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.bumptech.glide.Glide;
@@ -238,6 +239,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             return windowInsets;
         });
     }
+
     @Override
     protected void onStart() {
         super.onStart();
@@ -254,12 +256,14 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         onSessionEvent(new SessionEvent.PhaseChanged(pid, repo.getPhase(), repo.getLastStatusDetail()));
         onSessionEvent(new SessionEvent.StateUpdated(pid, repo.getSessionState()));
     }
+
     @Override
     protected void onStop() {
         AppViewportState.getInstance().clearSurface(viewportSurfaceKey);
         repo.removeListener(this);
         super.onStop();
     }
+
     @Override
     public void onSessionEvent(@NonNull SessionEvent event) {
         if (binding == null || activeProfile == null) {
@@ -327,6 +331,11 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             updateDisconnectedBanner();
         } else if (event instanceof SessionEvent.PendingActionsChanged) {
             updateDisconnectedBanner();
+        } else if (event instanceof SessionEvent.PrivateRoomReceipt prr) {
+            binding.drawerLayout.closeDrawer(GravityCompat.END);
+            binding.drawerLayout.closeDrawer(GravityCompat.START);
+            pendingDestinationRoomId = prr.roomId();
+            switchToRoom(prr.roomId());
         } else if (event instanceof SessionEvent.StateUpdated su) {
             Profile fresh = repo.findProfile(eventPid);
             if (fresh != null) {
@@ -404,16 +413,19 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             binding.bannerDisconnected.setVisibility(View.GONE);
         }
     }
+
     private void showPreLoginState() {
         binding.scrollPreLogin.setVisibility(View.VISIBLE);
         binding.emptyCenterPlaceholder.setVisibility(View.GONE);
     }
+
     private void showPostLoginState() {
         binding.scrollPreLogin.setVisibility(View.GONE);
         boolean hasSelectedRoom = repo.getSessionState().viewingRoomId != null;
         binding.emptyCenterPlaceholder.setVisibility(hasSelectedRoom ? View.GONE : View.VISIBLE);
         binding.roomFragmentContainer.setVisibility(hasSelectedRoom ? View.VISIBLE : View.GONE);
     }
+
     private void updateAuthFormVisibility() {
         binding.tilAuth2fa.setVisibility(isTwoFactorStep ? View.VISIBLE : View.GONE);
         binding.tilAuthUsername.setVisibility(!isTwoFactorStep && isSignUpMode ? View.VISIBLE : View.GONE);
@@ -431,6 +443,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             binding.btnAuthToggleMode.setText(R.string.sign_up_arrow);
         }
     }
+
     private void updateDrawerServerHeader(@Nullable Profile profile) {
         if (profile == null) {
             binding.tvServerName.setText(R.string.no_server);
@@ -451,10 +464,12 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                 .fitCenter()
                 .into(binding.ivServerIcon);
     }
+
     private void showWsError(@NonNull String message) {
         binding.cardWsError.setVisibility(View.VISIBLE);
         binding.tvWsError.setText(message);
     }
+
     @NonNull
     private static String describeCloseCode(int code, @Nullable String reason) {
         String label = switch (code) {
@@ -469,6 +484,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         String suffix = (reason != null && !reason.isEmpty()) ? (": " + reason) : "";
         return "Close " + code + " (" + label + ")" + suffix;
     }
+
     private void renderRoom(@NonNull V1SharedRoom room) {
         ProfileId boundProfileId = activeProfile.profileId;
         displayedProfileId = boundProfileId;
@@ -498,6 +514,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                     .commit();
         }
     }
+
     private void applyProfileAuthDefaults(@NonNull Profile profile) {
         isSignUpMode = profile.startInSignUp;
         isTwoFactorStep = false;
@@ -505,6 +522,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         binding.cardWsError.setVisibility(View.GONE);
         updateAuthFormVisibility();
     }
+
     private void setupProfileSwitcher() {
         binding.btnSwitchProfile.setOnClickListener(v -> {
             binding.drawerLayout.closeDrawer(GravityCompat.START);
@@ -512,6 +530,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             sheet.setCallbacks(new ProfileSwitcher.Callbacks() {
                 @Override
                 public void onProfileSelected(Profile profile) {
+                    pendingDestinationRoomId = null;
                     activeProfile = profile;
                     profileStore.saveAndActivate(profile);
                     applyProfileAuthDefaults(profile);
@@ -531,11 +550,13 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                     refreshOpenWindowsList();
                     repo.switchProfile(profile);
                 }
+
                 @Override
                 public void onProfileLoggedOut(Profile profile) {
                     repo.dispatch(new SessionAction.Logout(profile.profileId));
                     recreate();
                 }
+
                 @Override
                 public void onProfileDeleted(Profile profile) {
                     Profile next = profileStore.getActive();
@@ -546,6 +567,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                         recreate();
                     }
                 }
+
                 @Override
                 public void onAddProfileRequested() {
                     startActivity(new Intent(MainActivity.this, AddProfileActivity.class));
@@ -554,6 +576,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             sheet.show(getSupportFragmentManager(), "profile_switcher");
         });
     }
+
     private void setupAuthForm() {
         applyProfileAuthDefaults(activeProfile);
         isSignUpMode = activeProfile.startInSignUp;
@@ -602,10 +625,12 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             }
         });
     }
+
     @NonNull
     private static String textOf(@NonNull TextInputEditText et) {
         return et.getText() == null ? "" : et.getText().toString().trim();
     }
+
     private void consumeLaunchExtras(@Nullable Intent intent) {
         if (intent == null) {
             return;
@@ -631,6 +656,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         switchToProfile(profileId);
         switchToRoom(roomId);
     }
+
     @Nullable
     private static UUID extractUuidExtra(@NonNull Intent intent, @NonNull String key) {
         UUID uuid = IntentCompat.getSerializableExtra(intent, key, UUID.class);
@@ -651,6 +677,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         }
         return null;
     }
+
     private void switchToProfile(@Nullable ProfileId targetId) {
         if (targetId == null) {
             return;
@@ -684,6 +711,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         repo.switchProfile(target);
         ensureAnyRoomSelected();
     }
+
     private void switchToRoom(@Nullable RoomId targetRoomId) {
         if (targetRoomId == null || activeProfile == null) {
             return;
@@ -726,6 +754,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             }
         }
     }
+
     private void ensureAnyRoomSelected() {
         if (activeProfile == null) {
             return;
@@ -754,12 +783,14 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             }
         }
     }
+
     private void refreshOpenWindowsList() {
         if (openWindowsAdapter == null || customWindowManager == null || activeProfile == null) {
             return;
         }
         openWindowsAdapter.submitList(customWindowManager.getWindowsForProfile(activeProfile.profileId));
     }
+
     @Override
     protected void onDestroy() {
         if (customWindowManager != null) {
@@ -767,6 +798,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         }
         super.onDestroy();
     }
+
     @Override
     protected void onThemeUpdated() {
         if (binding != null) {

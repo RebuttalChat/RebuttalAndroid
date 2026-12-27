@@ -294,4 +294,10 @@
     <string name="overlay_permission">Voice Overlay</string>
     <string name="overlay_reason">Keeps active voice and video calls visible in an overlay while you browse other rooms or apps.</string>
     <string name="onboard_font_override">Font Override</string>
+    <string name="no_users_to_manage">No users</string>
+    <string name="manage_members">Manage Members</string>
+    <string name="leave_room">Leave Room</string>
+    <string name="leave_room_confirm">Confirm Leave Room: %1$s</string>
+    <string name="direct_message">Direct Message</string>
+    <string name="direct_call">Direct Call</string>
 </resources>

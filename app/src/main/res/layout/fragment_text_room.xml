@@ -32,34 +32,35 @@
     <com.google.android.material.divider.MaterialDivider
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
-    <LinearLayout
-        android:id="@+id/layout_pending_attachment"
+    <HorizontalScrollView
+        android:id="@+id/hsv_pending_attachments"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurfaceContainerLow"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:clipToPadding="false"
         android:paddingHorizontal="12dp"
         android:paddingVertical="6dp"
+        android:scrollbars="none"
         android:visibility="gone">
 
-        <ImageView
-            android:id="@+id/iv_pending_thumbnail"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:contentDescription="@string/attached_image_preview"
-            android:scaleType="centerCrop" />
-
-        <TextView
-            android:id="@+id/tv_pending_filename"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:id="@+id/layout_pending_attachments"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:layout_weight="1"
-            android:ellipsize="middle"
-            android:singleLine="true"
-            android:textAppearance="?attr/textAppearanceBodySmall" />
-    </LinearLayout>
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <LinearLayout
+        android:id="@+id/layout_pending_replies"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainerLow"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/tv_pending_tags"
         android:layout_width="match_parent"

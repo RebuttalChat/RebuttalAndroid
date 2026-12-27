@@ -13,9 +13,6 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
-
-import com.bumptech.glide.Glide;
 
 import org.webrtc.EglBase;
 import org.webrtc.VideoTrack;
@@ -44,8 +41,10 @@ import uk.co.rebuttalchat.rebuttal.connect.SessionEventListener;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.connect.SessionState;
 import uk.co.rebuttalchat.rebuttal.databinding.FragmentVoiceLobbyBinding;
-import uk.co.rebuttalchat.rebuttal.databinding.ItemUserBinding;
 import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
+import uk.co.rebuttalchat.rebuttal.ui.voice.LobbyEntry;
+import uk.co.rebuttalchat.rebuttal.ui.voice.LobbyEntryBuilder;
+import uk.co.rebuttalchat.rebuttal.ui.voice.LobbyPeerAdapter;
 import uk.co.rebuttalchat.rebuttal.voice.PeerMediaState;
 import uk.co.rebuttalchat.rebuttal.voice.VoiceSessionManager;
 import uk.co.rebuttalchat.rebuttal.voice.VoiceStateListener;
@@ -62,7 +61,7 @@ public final class VoiceLobbyFragment extends Fragment
     private LobbyPeerAdapter lobbyAdapter;
     private final Map<String, ParticipantTile> activeVoiceTileHolders = new LinkedHashMap<>();
 
-    public static VoiceLobbyFragment newInstance(ProfileId profileId, RoomId roomId) {
+    public static VoiceLobbyFragment newInstance(@Nullable ProfileId profileId, @NonNull RoomId roomId) {
         VoiceLobbyFragment f = new VoiceLobbyFragment();
         Bundle args = new Bundle();
         if (profileId != null) {
@@ -84,25 +83,24 @@ public final class VoiceLobbyFragment extends Fragment
     }
 
     @Override
-    public View onCreateView(@androidx.annotation.NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         binding = FragmentVoiceLobbyBinding.inflate(inflater, container, false);
         return binding.getRoot();
     }
 
     @Override
-    public void onViewCreated(@androidx.annotation.NonNull View view, @Nullable Bundle savedInstanceState) {
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         lobbyAdapter = new LobbyPeerAdapter();
         binding.rvVoicePeers.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.rvVoicePeers.setAdapter(lobbyAdapter);
 
-        binding.btnJoinVoice.setOnClickListener(v -> {
-            repo.dispatch(new SessionAction.JoinRoom(profileId, roomId));
-        });
+        binding.btnJoinVoice.setOnClickListener(v ->
+                repo.dispatch(new SessionAction.JoinRoom(profileId, roomId)));
 
         binding.btnToggleMic.setOnClickListener(v -> {
             if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(requireContext(), "Microphone permission disabled in Client Settings", Toast.LENGTH_SHORT).show();
+                Toast.makeText(requireContext(), R.string.voice_mic_perm_disabled, Toast.LENGTH_SHORT).show();
                 return;
             }
             voiceManager.toggleMic();
@@ -112,7 +110,7 @@ public final class VoiceLobbyFragment extends Fragment
             if (!voiceManager.isLocalWebcamEnabled()
                     && ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.CAMERA)
                     != PackageManager.PERMISSION_GRANTED) {
-                Toast.makeText(requireContext(), "Camera permission disabled in Client Settings", Toast.LENGTH_SHORT).show();
+                Toast.makeText(requireContext(), R.string.voice_cam_perm_disabled, Toast.LENGTH_SHORT).show();
                 return;
             }
             voiceManager.toggleWebcam();
@@ -120,9 +118,8 @@ public final class VoiceLobbyFragment extends Fragment
 
         binding.btnSwitchCam.setOnClickListener(v -> voiceManager.switchCamera());
 
-        binding.btnLeaveVoice.setOnClickListener(v -> {
-            repo.dispatch(new SessionAction.LeaveRoom(profileId));
-        });
+        binding.btnLeaveVoice.setOnClickListener(v ->
+                repo.dispatch(new SessionAction.LeaveRoom(profileId)));
 
         renderState();
     }
@@ -146,6 +143,12 @@ public final class VoiceLobbyFragment extends Fragment
     }
 
     @Override
+    public void onDestroyView() {
+        binding = null;
+        super.onDestroyView();
+    }
+
+    @Override
     public void onSessionEvent(SessionEvent event) {
         if (binding == null || profileId == null) {
             return;
@@ -156,7 +159,6 @@ public final class VoiceLobbyFragment extends Fragment
             renderState();
         }
     }
-
 
     @Override
     public void onVoiceSessionChanged() {
@@ -177,13 +179,15 @@ public final class VoiceLobbyFragment extends Fragment
         }
     }
 
-    private void renderTiles(List<ParticipantTile.Item> tiles) {
+    private void renderTiles(@NonNull List<ParticipantTile.Item> tiles) {
         binding.rvVoicePeers.setVisibility(View.GONE);
         binding.layoutVoiceTiles.setVisibility(View.VISIBLE);
 
         int count = tiles.size();
-        int rowHeightDp = count <= 2 ? 210 : (count <= 4 ? 168 : 136);
-        int rowHeightPx = Math.round(rowHeightDp * getResources().getDisplayMetrics().density);
+        int heightRes = count <= 2
+                ? R.dimen.voice_tile_height_large
+                : (count <= 4 ? R.dimen.voice_tile_height_medium : R.dimen.voice_tile_height_compact);
+        int rowHeightPx = getResources().getDimensionPixelSize(heightRes);
 
         Set<String> keepKeys = new HashSet<>(tiles.size());
         for (ParticipantTile.Item item : tiles) {
@@ -194,10 +198,11 @@ public final class VoiceLobbyFragment extends Fragment
             Map.Entry<String, ParticipantTile> entry = it.next();
             if (!keepKeys.contains(entry.getKey())) {
                 entry.getValue().release();
-                binding.layoutVoiceTiles.removeView(entry.getValue().binding.getRoot());
+                binding.layoutVoiceTiles.removeView(entry.getValue().getRoot());
                 it.remove();
             }
         }
+
         EglBase.Context eglCtx = voiceManager.getSharedEglContext();
         for (ParticipantTile.Item item : tiles) {
             ParticipantTile holder = activeVoiceTileHolders.get(item.key());
@@ -239,210 +244,135 @@ public final class VoiceLobbyFragment extends Fragment
         V1SharedRoom room = state.findRoom(roomId);
 
         if (joinedThisRoom) {
-            binding.btnJoinVoice.setVisibility(View.GONE);
-            binding.layoutInCallControls.setVisibility(View.VISIBLE);
-            boolean micOn = voiceManager.isLocalMicEnabled() && !voiceManager.isLocalServerMuted();
-            binding.btnToggleMic.setContentDescription(voiceManager.isLocalServerMuted()
+            renderActiveCall(profile, state, room);
+        } else {
+            renderLobby(profile, state, room);
+        }
+    }
+
+    private void renderActiveCall(@Nullable Profile profile, @NonNull SessionState state, @Nullable V1SharedRoom room) {
+        binding.btnJoinVoice.setVisibility(View.GONE);
+        binding.layoutInCallControls.setVisibility(View.VISIBLE);
+
+        boolean serverMutedSelf = voiceManager.isLocalServerMuted();
+        boolean micOn = voiceManager.isLocalMicEnabled() && !serverMutedSelf;
+        binding.btnToggleMic.setContentDescription(serverMutedSelf
+                ? getString(R.string.server_muted)
+                : (micOn ? getString(R.string.mute) : getString(R.string.unmute)));
+        binding.btnToggleMic.setIconResource(micOn ? R.drawable.ic_mic_on : R.drawable.ic_mic_off);
+        binding.btnToggleMic.setEnabled(!serverMutedSelf);
+        boolean camOn = voiceManager.isLocalWebcamEnabled();
+        binding.btnToggleCam.setContentDescription(camOn ? getString(R.string.cam_on) : getString(R.string.cam_off));
+        binding.btnToggleCam.setIconResource(camOn ? R.drawable.ic_cam_on : R.drawable.ic_cam_off);
+        binding.btnSwitchCam.setVisibility(camOn ? View.VISIBLE : View.GONE);
+        List<ParticipantTile.Item> tiles = new ArrayList<>();
+        V1SharedUser meUser = state.myUserId != null ? state.findUser(state.myUserId) : null;
+        String myName = meUser != null ? meUser.name() : getString(R.string.you);
+        String myAvatar = meUser != null ? ProfileCache.resolveServerUrl(profile, meUser.avatar()) : null;
+        String myBadge = serverMutedSelf ? getString(R.string.server_muted)
+                : (voiceManager.isLocalMicEnabled() ? getString(R.string.mic_on) : getString(R.string.muted));
+        VideoTrack myVideo = camOn ? voiceManager.getLocalVideoTrack() : null;
+        boolean flipMirror = new ClientPreferences(requireContext()).isFlipCamera();
+        boolean shouldMirrorSelf = voiceManager.isUsingFrontCamera() ^ flipMirror;
+        tiles.add(new ParticipantTile.Item(
+                "self",
+                null,
+                myName,
+                myAvatar,
+                myBadge,
+                micOn,
+                shouldMirrorSelf,
+                myVideo,
+                false,
+                false
+        ));
+        PeerId localPeerId = voiceManager.getLocalPeerId();
+        List<PeerId> peers = (room != null && room.peers() != null) ? room.peers() : List.of();
+        for (PeerId peerId : peers) {
+            if (peerId == null || peerId.equals(localPeerId)) {
+                continue;
+            }
+            V1SharedUser user = state.findUserByPeer(peerId);
+            String name = user != null ? user.name() : getString(R.string.peer);
+            String avatar = user != null ? ProfileCache.resolveServerUrl(profile, user.avatar()) : null;
+            boolean serverMuted = user != null && Boolean.TRUE.equals(user.suppress());
+            PeerMediaState pms = voiceManager.getPeerMediaState(peerId);
+            boolean talking = pms != null && pms.talking && !serverMuted;
+            boolean micEnabled = pms != null && pms.audio && !serverMuted;
+            boolean webcam = pms != null && pms.webcam;
+            String badge = serverMuted
                     ? getString(R.string.server_muted)
-                    : (micOn ? getString(R.string.mute) : getString(R.string.unmute)));
-            binding.btnToggleMic.setIconResource(micOn ? R.drawable.ic_mic_on : R.drawable.ic_mic_off);
-            binding.btnToggleMic.setEnabled(!voiceManager.isLocalServerMuted());
-
-            boolean camOn = voiceManager.isLocalWebcamEnabled();
-            binding.btnToggleCam.setContentDescription(camOn ? getString(R.string.cam_on) : getString(R.string.cam_off));
-            binding.btnToggleCam.setIconResource(camOn ? R.drawable.ic_cam_on : R.drawable.ic_cam_off);
-            binding.btnSwitchCam.setVisibility(camOn ? View.VISIBLE : View.GONE);
-
-            List<ParticipantTile.Item> tiles = new ArrayList<>();
-
-            V1SharedUser meUser = state.myUserId != null ? state.findUser(state.myUserId) : null;
-            String myName = (meUser != null ? meUser.name() : getString(R.string.you));
-            String myAvatar = meUser != null ? ProfileCache.resolveServerUrl(profile, meUser.avatar()) : null;
-            boolean myTalking = voiceManager.isLocalMicEnabled() && !voiceManager.isLocalServerMuted();
-            String myBadge = voiceManager.isLocalServerMuted() ? getString(R.string.server_muted)
-                    : (voiceManager.isLocalMicEnabled() ? getString(R.string.mic_on) : getString(R.string.muted));
-            VideoTrack myVideo = voiceManager.isLocalWebcamEnabled() ? voiceManager.getLocalVideoTrack() : null;
-            boolean flipMirror = new ClientPreferences(requireContext()).isFlipCamera();
-            boolean shouldMirrorSelf = voiceManager.isUsingFrontCamera() ^ flipMirror;
+                    : (talking ? getString(R.string.voice_status_speaking) : (micEnabled ? "" : getString(R.string.muted)));
+            VideoTrack mainTrack = (webcam && pms != null) ? pms.mainVideoTrack : null;
             tiles.add(new ParticipantTile.Item(
-                    "self",
-                    null,
-                    myName,
-                    myAvatar,
-                    myBadge,
-                    myTalking,
-                    shouldMirrorSelf,
-                    myVideo,
+                    "peer_" + peerId,
+                    peerId,
+                    name,
+                    avatar,
+                    badge,
+                    talking,
+                    false,
+                    mainTrack,
                     false,
                     false
             ));
-
-
-            PeerId localPeerId = voiceManager.getLocalPeerId();
-            List<PeerId> peers = (room != null && room.peers() != null) ? room.peers() : List.of();
-            for (PeerId peerId : peers) {
-                if (peerId == null || peerId.equals(localPeerId)) {
-                    continue;
-                }
-                V1SharedUser user = state.findUserByPeer(peerId);
-                String name = user != null ? user.name() : "Peer";
-                String avatar = user != null ? ProfileCache.resolveServerUrl(profile, user.avatar()) : null;
-                boolean serverMuted = user != null && Boolean.TRUE.equals(user.suppress());
-
-                PeerMediaState pms = voiceManager.getPeerMediaState(peerId);
-                boolean talking = pms != null && pms.talking && !serverMuted;
-                boolean micEnabled = pms != null && pms.audio && !serverMuted;
-                boolean webcam = pms != null && pms.webcam;
-                String badge = serverMuted ? "Server Muted" : (talking ? "Speaking" : (micEnabled ? "" : "Muted"));
-                VideoTrack mainTrack = (webcam && pms != null) ? pms.mainVideoTrack : null;
-
+            if (pms != null && pms.livestream != null) {
+                String streamTitle = getString(R.string.voice_user_stream_title, name);
+                VideoTrack slidesTrack = pms.watchingLivestream ? pms.slidesVideoTrack : null;
                 tiles.add(new ParticipantTile.Item(
-                        "peer_" + peerId,
+                        "stream_" + peerId,
                         peerId,
-                        name,
+                        streamTitle,
                         avatar,
-                        badge,
-                        talking,
+                        pms.watchingLivestream
+                                ? getString(R.string.voice_status_live)
+                                : getString(R.string.voice_status_stream),
                         false,
-                        mainTrack,
                         false,
-                        false
+                        slidesTrack,
+                        true,
+                        pms.watchingLivestream
                 ));
-
-                if (pms != null && pms.livestream != null) {
-                    String streamTitle = name + "'s Stream";
-                    VideoTrack slidesTrack = pms.watchingLivestream ? pms.slidesVideoTrack : null;
-                    tiles.add(new ParticipantTile.Item(
-                            "stream_" + peerId,
-                            peerId,
-                            streamTitle,
-                            avatar,
-                            pms.watchingLivestream ? "LIVE" : "Stream",
-                            false,
-                            false,
-                            slidesTrack,
-                            true,
-                            pms.watchingLivestream
-                    ));
-                }
             }
-
-            renderTiles(tiles);
-            binding.tvVoiceEmpty.setVisibility(View.GONE);
-            return;
         }
-
-        /* Not joined this room, show a lobby for it */
+        renderTiles(tiles);
+        binding.tvVoiceEmpty.setVisibility(View.GONE);
+    }
+    private void renderLobby(@Nullable Profile profile, @NonNull SessionState state, @Nullable V1SharedRoom room) {
         clearActiveTiles();
         binding.layoutInCallControls.setVisibility(View.GONE);
         binding.btnJoinVoice.setVisibility(View.VISIBLE);
         binding.btnJoinVoice.setEnabled(true);
         binding.btnJoinVoice.setAlpha(1.0f);
-
         if (room == null) {
             lobbyAdapter.submitList(List.of());
             binding.tvVoiceEmpty.setVisibility(View.VISIBLE);
             return;
         }
-
         List<PeerId> peers = room.peers() != null ? room.peers() : List.of();
         Map<String, LobbyEntryBuilder> grouped = new LinkedHashMap<>();
         for (PeerId peerId : peers) {
             V1SharedUser user = state.findUserByPeer(peerId);
             String key = user != null ? user.id().toString() : peerId.toString();
-            String baseName = user != null ? user.name() : "Unknown User";
+            String baseName = user != null ? user.name() : getString(R.string.unknown_user);
             String rawAvatar = user != null ? user.avatar() : null;
             String resolvedAvatar = ProfileCache.resolveServerUrl(profile, rawAvatar);
-
             PeerMediaState pms = voiceManager.getPeerMediaState(peerId);
             boolean talking = pms != null && pms.talking;
             boolean webcam = pms != null && pms.webcam;
             boolean livestreaming = pms != null && pms.livestream != null;
-
-            LobbyEntryBuilder entry = grouped.computeIfAbsent(key, k -> new LobbyEntryBuilder(baseName, resolvedAvatar));
-            entry.count++;
-            if (talking) {
-                entry.anyTalking = true;
-            }
-            if (webcam) {
-                entry.anyWebcam = true;
-            }
-            if (livestreaming) {
-                entry.anyLivestream = true;
-            }
+            grouped.computeIfAbsent(key, k -> new LobbyEntryBuilder(baseName, resolvedAvatar))
+                    .recordPeer(talking, webcam, livestreaming);
         }
-
+        String speakingLabel = getString(R.string.voice_status_speaking);
+        String liveLabel = getString(R.string.voice_status_live_streaming);
+        String cameraLabel = getString(R.string.voice_status_camera_on);
+        String inVoiceLabel = getString(R.string.in_voice);
         List<LobbyEntry> displayList = new ArrayList<>(grouped.size());
         for (LobbyEntryBuilder b : grouped.values()) {
-            String label = b.count > 1 ? (b.baseName + " (" + b.count + ")") : b.baseName;
-            String status = b.anyTalking ? "Speaking"
-                    : (b.anyLivestream ? "Live streaming"
-                    : (b.anyWebcam ? "Camera on" : getString(R.string.in_voice)));
-            displayList.add(new LobbyEntry(label, b.avatar, status));
+            displayList.add(b.build(speakingLabel, liveLabel, cameraLabel, inVoiceLabel));
         }
-
         lobbyAdapter.submitList(displayList);
         binding.tvVoiceEmpty.setVisibility(displayList.isEmpty() ? View.VISIBLE : View.GONE);
-    }
-
-    private static final class LobbyEntryBuilder {
-        final String baseName;
-        final String avatar;
-        int count = 0;
-        boolean anyTalking = false;
-        boolean anyWebcam = false;
-        boolean anyLivestream = false;
-
-        LobbyEntryBuilder(String baseName, String avatar) {
-            this.baseName = baseName;
-            this.avatar = avatar;
-        }
-    }
-
-    private record LobbyEntry(String displayName, String avatarUrl, String statusText) {
-    }
-
-    private static final class LobbyPeerAdapter extends RecyclerView.Adapter<LobbyPeerAdapter.VH> {
-        private List<LobbyEntry> items = List.of();
-
-        void submitList(List<LobbyEntry> list) {
-            this.items = list;
-            notifyDataSetChanged();
-        }
-
-        @androidx.annotation.NonNull
-        @Override
-        public VH onCreateViewHolder(@androidx.annotation.NonNull ViewGroup parent, int viewType) {
-            return new VH(ItemUserBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
-        }
-
-        @Override
-        public void onBindViewHolder(@NonNull VH holder, int position) {
-            LobbyEntry entry = items.get(position);
-            holder.b.tvUserName.setText(entry.displayName());
-            if (entry.avatarUrl() != null && !entry.avatarUrl().isEmpty()) {
-                Glide.with(holder.b.ivUserAvatar)
-                        .load(entry.avatarUrl())
-                        .circleCrop()
-                        .placeholder(R.drawable.ic_launcher_foreground)
-                        .into(holder.b.ivUserAvatar);
-            } else {
-                holder.b.ivUserAvatar.setImageResource(R.drawable.ic_launcher_foreground);
-            }
-        }
-
-        @Override
-        public int getItemCount() {
-            return items.size();
-        }
-
-        static final class VH extends RecyclerView.ViewHolder {
-            final ItemUserBinding b;
-
-            VH(ItemUserBinding b) {
-                super(b.getRoot());
-                this.b = b;
-            }
-        }
     }
 }

@@ -6,6 +6,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import uk.co.rebuttalchat.java.protocol.*;
 
@@ -19,14 +20,28 @@ final class PacketMap {
     static V1CtsPacket toCtsPacket(@NotNull SessionAction action) {
         if (action instanceof SessionAction.SendMessage m) {
             List<UserId> tags = new ArrayList<>(m.mentionedUserIds());
-            V1SharedMessageEphemeral eph = V1SharedMessageEphemeral.builder(m.linkUrl(), m.text(), tags).build();
-            return V1CtsMessage.builder(m.attachmentFileName(), m.attachmentBase64(), m.roomId(), eph).build();
+            List<String> urls = m.linkUrls();
+            String reqId = !m.reqId().isEmpty()
+                    ? m.reqId()
+                    : UUID.randomUUID().toString();
+            V1SharedMessageEphemeral eph = V1SharedMessageEphemeral.builder(
+                    m.text(),
+                    urls,
+                    tags,
+                    m.attachments(),
+                    m.replies()
+            ).build();
+            return V1CtsMessage.builder(m.roomId(), eph, reqId).build();
         }
+
+
         if (action instanceof SessionAction.EditMessage e) {
             return V1CtsUpdateMessage.builder(e.update()).build();
         }
         if (action instanceof SessionAction.DeleteMessage d) {
-            return V1CtsRemoveMessage.builder(d.roomId(), d.messageIdx()).build();
+            return V1CtsRemoveMessage.builder(
+                    new V1SharedMessageReference(d.roomId(), d.messageIdx())
+            ).build();
         }
         if (action instanceof SessionAction.FetchMessageHistory f) {
             V1CtsGetMessages.Builder b = V1CtsGetMessages.builder(f.roomId());
@@ -39,7 +54,7 @@ final class PacketMap {
             return V1CtsCreateRoom.builder(cr.type(), cr.name(), cr.position()).build();
         }
         if (action instanceof SessionAction.RenameRoom rr) {
-            return V1CtsUpdateRoom.builder(rr.roomId(), rr.newName()).build();
+            return V1CtsUpdateRoom.builder(rr.roomId(), rr.newName(), rr.position()).build();
         }
         if (action instanceof SessionAction.DeleteRoom dr) {
             return V1CtsRemoveRoom.builder(dr.roomId()).build();
@@ -121,9 +136,35 @@ final class PacketMap {
             }
             return b.build();
         }
-        if (action instanceof SessionAction.UploadFile uf) {
-            return V1CtsUpload.builder(uf.fileName(), uf.base64Data()).build();
+        if (action instanceof SessionAction.UploadFile) {
+            return null;
         }
+        if (action instanceof SessionAction.ReactMessage rm) {
+            return V1CtsMessageReact.builder(rm.ref(), rm.reaction()).build();
+        }
+        if (action instanceof SessionAction.MarkSeen ms) {
+            return V1CtsSeen.builder(ms.ref()).build();
+        }
+        if (action instanceof SessionAction.SetPublicSeen ps) {
+            return V1CtsPublicSeen.builder(ps.publicSeen()).build();
+        }
+        if (action instanceof SessionAction.CreatePrivateRoom cpr) {
+            String reqId = (cpr.reqId() != null && !cpr.reqId().isEmpty())
+                    ? cpr.reqId()
+                    : UUID.randomUUID().toString();
+            V1CtsCreatePrivateRoom.Builder b = V1CtsCreatePrivateRoom.builder(cpr.type(), cpr.members(), reqId);
+            if (cpr.name() != null && !cpr.name().isEmpty()) {
+                b.roomName(cpr.name());
+            }
+            return b.build();
+        }
+        if (action instanceof SessionAction.InvitePrivateRoom ipr) {
+            return V1CtsInvitePrivateRoom.builder(ipr.roomId(), ipr.userIds()).build();
+        }
+        if (action instanceof SessionAction.LeavePrivateRoom lpr) {
+            return V1CtsLeavePrivateRoom.builder(lpr.roomId(), lpr.userId()).build();
+        }
+
         if (action instanceof SessionAction.ListUploads lu) {
             V1CtsListUploads.Builder b = V1CtsListUploads.builder();
             if (lu.targetUserId() != null) {

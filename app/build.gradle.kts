@@ -49,8 +49,9 @@ dependencies {
     implementation(libs.segmentation.selfie)
     implementation(libs.zxing.android.embedded)
     implementation(libs.androidsvg.aar)
-
+    implementation(libs.androidx.emoji2.emojipicker)
     implementation(libs.material)
+    implementation(libs.touchimageview)
     testImplementation(libs.junit)
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(libs.ext.junit)

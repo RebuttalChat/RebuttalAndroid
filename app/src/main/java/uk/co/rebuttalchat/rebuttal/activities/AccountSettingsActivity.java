@@ -14,7 +14,6 @@ import android.os.Bundle;
 import android.os.PersistableBundle;
 import android.provider.OpenableColumns;
 import android.text.format.DateFormat;
-import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,10 +37,12 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.zxing.BarcodeFormat;
 import com.journeyapps.barcodescanner.BarcodeEncoder;
 
-import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.Date;
 import java.util.List;
+import java.util.UUID;
 
 import uk.co.rebuttalchat.java.protocol.V1SharedDeviceMetadata;
 import uk.co.rebuttalchat.java.protocol.V1SharedUpload;
@@ -154,10 +155,8 @@ public final class AccountSettingsActivity extends BaseThemedActivity
         super.onStart();
         repo.addListener(this);
         renderState(repo.getSessionState(profileId));
-        if (profile.userId != null) {
-            repo.dispatch(new SessionAction.ListUploads(profileId, profile.userId));
-        }
     }
+
 
 
     @Override
@@ -281,10 +280,6 @@ public final class AccountSettingsActivity extends BaseThemedActivity
 
         if (event instanceof SessionEvent.PhaseChanged) {
             updateToolbarSubtitle();
-            if (repo.getPhase(profileId) == ConnectionPhase.CONNECTED_V1
-                    && profile.userId != null) {
-                repo.dispatch(new SessionAction.ListUploads(profileId, profile.userId));
-            }
         } else if (event instanceof SessionEvent.StateUpdated su) {
             renderState(su.state());
         } else if (event instanceof SessionEvent.TwoFactorSetupReady ready) {
@@ -354,8 +349,8 @@ public final class AccountSettingsActivity extends BaseThemedActivity
                 binding.layoutTwofaSetupPanel.setVisibility(View.GONE);
             }
         }
-
         renderDevices(state.devices);
+        renderUploads(state.myUploads);
     }
 
     private void renderTwoFactorChallenge(String secret, String otpauthUri) {
@@ -456,13 +451,17 @@ public final class AccountSettingsActivity extends BaseThemedActivity
                     new LinearLayout.LayoutParams(thumbSizePx, thumbSizePx);
             thumb.setLayoutParams(thumbLp);
 
-            String fullUrl = ProfileCache.resolveServerUrl(profile, up.path());
+            String previewPath = (up.thumbnail() != null && !up.thumbnail().isEmpty())
+                    ? up.thumbnail()
+                    : up.path();
+            String fullUrl = ProfileCache.resolveServerUrl(profile, previewPath);
             Glide.with(this)
-                    .load(fullUrl != null ? fullUrl : up.path())
+                    .load(fullUrl != null ? fullUrl : previewPath)
                     .centerCrop()
                     .placeholder(R.drawable.ic_notification_generic)
                     .error(R.drawable.ic_notification_generic)
                     .into(thumb);
+
             row.addView(thumb);
 
             View spacer = new View(this);
@@ -485,45 +484,52 @@ public final class AccountSettingsActivity extends BaseThemedActivity
             MaterialButton btnDelete = new MaterialButton(
                     this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
             btnDelete.setText(R.string.delete);
-            btnDelete.setOnClickListener(v -> {
-                repo.dispatch(new SessionAction.DeleteUpload(profileId, up.path(), profile.userId));
-                if (profile.userId != null) {
-                    repo.dispatch(new SessionAction.ListUploads(profileId, profile.userId));
-                }
-            });
+            btnDelete.setOnClickListener(v ->
+                    repo.dispatch(new SessionAction.DeleteUpload(profileId, up.path(), profile.userId)));
             row.addView(btnDelete);
 
             binding.containerUploads.addView(row);
         }
     }
     private void uploadSelectedUri(Uri uri, boolean asAvatar) {
+        String reqId = UUID.randomUUID().toString();
+        String fileName = resolveDisplayName(uri, asAvatar ? "avatar.png" : "upload.bin");
+        String mimeType = getContentResolver().getType(uri);
+        if (mimeType == null || mimeType.isEmpty()) {
+            mimeType = "application/octet-stream";
+        }
+        File tmpFile = new File(new File(getCacheDir(), "pending_uploads"), "_tmp_" + reqId + ".bin");
+        File parent = tmpFile.getParentFile();
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs();
+        }
+
         try (InputStream is = getContentResolver().openInputStream(uri)) {
             if (is == null) {
                 return;
             }
-            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-            byte[] chunk = new byte[8192];
-            int n;
-            while ((n = is.read(chunk)) != -1) {
-                buffer.write(chunk, 0, n);
+            try (FileOutputStream out = new FileOutputStream(tmpFile)) {
+                byte[] chunk = new byte[8192];
+                int n;
+                while ((n = is.read(chunk)) != -1) {
+                    out.write(chunk, 0, n);
+                }
             }
-            String fileName = resolveDisplayName(uri, asAvatar ? "avatar.png" : "upload.bin");
-            String base64 = Base64.encodeToString(buffer.toByteArray(), Base64.NO_WRAP);
+            String stagedPath = tmpFile.getAbsolutePath();
             if (asAvatar) {
                 pendingAvatarUploadFileName = fileName;
-                repo.dispatch(new SessionAction.UploadFile(profileId, fileName, base64));
+                repo.stageImmediateUpload(
+                        new SessionAction.UploadFile(profileId, fileName, mimeType, stagedPath, reqId),
+                        reqId
+                );
                 Toast.makeText(this, "Uploading avatar...", Toast.LENGTH_SHORT).show();
-                if (profile.userId != null) {
-                    repo.dispatch(new SessionAction.ListUploads(profileId, profile.userId));
-                }
             } else {
-                repo.dispatch(new SessionAction.UploadFile(profileId, fileName, base64));
+                repo.stageImmediateUpload(
+                        new SessionAction.UploadFile(profileId, fileName, mimeType, stagedPath, reqId),
+                        reqId
+                );
                 Toast.makeText(this, "Upload queued/sent", Toast.LENGTH_SHORT).show();
-                if (profile.userId != null) {
-                    repo.dispatch(new SessionAction.ListUploads(profileId, profile.userId));
-                }
             }
-
         } catch (Exception e) {
             Toast.makeText(this, "Failed reading file: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
@@ -542,12 +548,7 @@ public final class AccountSettingsActivity extends BaseThemedActivity
         } catch (Exception ignored) {}
         return fallback;
     }
-    private void copyText(String label, String value) {
-        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText(label, value));
-        }
-    }
+
     private void copySensitiveText(String label, String secret) {
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (cm == null) {

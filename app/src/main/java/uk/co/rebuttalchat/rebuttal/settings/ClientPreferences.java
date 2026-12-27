@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 
+import androidx.annotation.NonNull;
 
 public final class ClientPreferences {
     private static final String PREFS = "rebuttal_settings";
@@ -21,9 +22,21 @@ public final class ClientPreferences {
     private static final String KEY_THEME_FAMILY = "selected_theme_family";
     private static final String KEY_NIGHT_PREF = "selected_night_pref";
     private static final String KEY_CHAT_LAYOUT = "chat_layout_mode";
+    private static final String KEY_SWIPE_MESSAGE_RIGHT = "swipe_message_right";
+    private static final String KEY_SWIPE_MESSAGE_LEFT = "swipe_message_left";
+    private static final String KEY_COMPRESS_UPLOADS = "compress_uploads_before_send";
+    private static final String KEY_FONT_OVERRIDE = "font_override";
     private final SharedPreferences prefs;
     private final Context appCtx;
 
+    @NonNull
+    public FontOverride getFontOverride() {
+        return FontOverride.fromName(prefs.getString(KEY_FONT_OVERRIDE, FontOverride.THEME_DEFAULT.name()));
+    }
+
+    public void setFontOverride(@NonNull FontOverride font) {
+        prefs.edit().putString(KEY_FONT_OVERRIDE, font.name()).apply();
+    }
     public ThemeFamily getThemeFamily() {
         String raw = prefs.getString(KEY_THEME_FAMILY, ThemeFamily.BUBBLEGUM.name());
         try {
@@ -66,18 +79,45 @@ public final class ClientPreferences {
         ThemeManager.onThemeChanged(appCtx);
     }
 
-    public ThemeManager.ChatLayoutMode getChatLayoutMode() {
-        String raw = prefs.getString(KEY_CHAT_LAYOUT, ThemeManager.ChatLayoutMode.BUBBLES.name());
+    public ChatLayoutMode getChatLayoutMode() {
+        String raw = prefs.getString(KEY_CHAT_LAYOUT, ChatLayoutMode.BUBBLES.name());
         try {
-            return ThemeManager.ChatLayoutMode.valueOf(raw);
+            return ChatLayoutMode.valueOf(raw);
         } catch (IllegalArgumentException e) {
-            return ThemeManager.ChatLayoutMode.BUBBLES;
+            return ChatLayoutMode.BUBBLES;
         }
     }
 
-    public void setChatLayoutMode(ThemeManager.ChatLayoutMode mode) {
+    public void setChatLayoutMode(ChatLayoutMode mode) {
         prefs.edit().putString(KEY_CHAT_LAYOUT, mode.name()).apply();
     }
+
+    public MessageSwipeAction getSwipeMessageRight() {
+        String raw = prefs.getString(KEY_SWIPE_MESSAGE_RIGHT, MessageSwipeAction.REPLY.name());
+        return MessageSwipeAction.fromName(raw, MessageSwipeAction.REPLY);
+    }
+
+    public void setSwipeMessageRight(MessageSwipeAction action) {
+        prefs.edit().putString(KEY_SWIPE_MESSAGE_RIGHT, action.name()).apply();
+    }
+
+    public MessageSwipeAction getSwipeMessageLeft() {
+        String raw = prefs.getString(KEY_SWIPE_MESSAGE_LEFT, MessageSwipeAction.REACT.name());
+        return MessageSwipeAction.fromName(raw, MessageSwipeAction.REACT);
+    }
+
+    public void setSwipeMessageLeft(MessageSwipeAction action) {
+        prefs.edit().putString(KEY_SWIPE_MESSAGE_LEFT, action.name()).apply();
+    }
+
+    public boolean isCompressUploadsEnabled() {
+        return prefs.getBoolean(KEY_COMPRESS_UPLOADS, true);
+    }
+
+    public void setCompressUploadsEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_COMPRESS_UPLOADS, enabled).apply();
+    }
+
     public boolean isHardwareBlur() {
         return prefs.getBoolean(KEY_HARDWARE_BLUR, true);
     }

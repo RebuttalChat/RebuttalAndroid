@@ -128,6 +128,7 @@ public final class TlsClientFactory {
             sslContext.init(null, new TrustManager[]{multiPinTm}, new SecureRandom());
 
             return new OkHttpClient.Builder()
+                    .protocols(List.of(Protocol.HTTP_1_1))
                     .sslSocketFactory(sslContext.getSocketFactory(), multiPinTm)
                     .hostnameVerifier((hostname, session) -> {
                         if (defaultVerifier.verify(hostname, session)) {

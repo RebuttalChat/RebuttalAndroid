@@ -3,7 +3,6 @@ package uk.co.rebuttalchat.rebuttal.activities;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -18,9 +17,10 @@ import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.bumptech.glide.Glide;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.textfield.TextInputEditText;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,8 +31,6 @@ import uk.co.rebuttalchat.rebuttal.NotificationHelper;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
 import uk.co.rebuttalchat.rebuttal.R;
 import uk.co.rebuttalchat.rebuttal.connect.ConnectionPhase;
-import uk.co.rebuttalchat.rebuttal.connect.PendingAction;
-import uk.co.rebuttalchat.rebuttal.connect.PendingActionOutbox;
 import uk.co.rebuttalchat.rebuttal.connect.Profile;
 import uk.co.rebuttalchat.rebuttal.connect.ProfileStore;
 import uk.co.rebuttalchat.rebuttal.connect.SessionAction;
@@ -44,7 +42,10 @@ import uk.co.rebuttalchat.rebuttal.databinding.ActivityMainBinding;
 import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 import uk.co.rebuttalchat.rebuttal.ui.AppViewportState;
 import uk.co.rebuttalchat.rebuttal.ui.ContextMenuHelper;
+import uk.co.rebuttalchat.rebuttal.ui.CreateRoomDialog;
+import uk.co.rebuttalchat.rebuttal.ui.PendingActionsDialog;
 import uk.co.rebuttalchat.rebuttal.ui.ProfileSwitcher;
+import uk.co.rebuttalchat.rebuttal.ui.RoomDragReorderHelper;
 import uk.co.rebuttalchat.rebuttal.ui.RoomListAdapter;
 import uk.co.rebuttalchat.rebuttal.ui.SurfaceKind;
 import uk.co.rebuttalchat.rebuttal.ui.TextRoomFragment;
@@ -57,6 +58,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
     public static final String EXTRA_PROFILE_ID = "profile_id";
     public static final String EXTRA_ROOM_ID = "room_id";
     public static final String EXTRA_IMAGE_URI = "image_uri";
+    public static final String EXTRA_MESSAGE_IDX = "message_idx";
 
     private ActivityMainBinding binding;
     private SessionRepository repo;
@@ -65,6 +67,8 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
 
     private RoomId pendingDestinationRoomId;
     private Uri pendingSharedImageUri;
+    private int pendingTargetMessageIdx = -1;
+
     private final String viewportSurfaceKey = "main:" + System.identityHashCode(this);
     private ProfileId displayedProfileId;
     private RoomId displayedRoomId;
@@ -73,6 +77,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
     private boolean isTwoFactorStep = false;
 
     private RoomListAdapter roomAdapter;
+    private RoomListAdapter privateRoomAdapter;
     private UserListAdapter userAdapter;
     private CustomWindowManager customWindowManager;
     private OpenWindowsAdapter openWindowsAdapter;
@@ -89,7 +94,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             return;
         }
         /* We have no servers to connect to! Add Server */
-        repo = SessionRepository.getInstance(this);
         profileStore = repo.getProfileStore();
         activeProfile = profileStore.getActive();
         if (activeProfile == null) {
@@ -97,7 +101,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             finish();
             return;
         }
-
 
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
@@ -119,27 +122,42 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             binding.drawerLayout.closeDrawer(GravityCompat.START);
             switchToRoom(room.id());
         });
+        binding.rvRooms.setLayoutManager(new LinearLayoutManager(this));
         binding.rvRooms.setAdapter(roomAdapter);
         roomAdapter.setOnRoomLongClickListener((anchor, room) ->
                 ContextMenuHelper.showRoomMenu(this, anchor, activeProfile.profileId, room));
+        RoomDragReorderHelper.attach(
+                binding.rvRooms, roomAdapter, repo, () -> activeProfile != null ? activeProfile.profileId : null);
 
+        /* Private room list */
+        privateRoomAdapter = new RoomListAdapter(room -> {
+            binding.drawerLayout.closeDrawer(GravityCompat.START);
+            switchToRoom(room.id());
+        });
+        binding.rvPrivateRooms.setLayoutManager(new LinearLayoutManager(this));
+        binding.rvPrivateRooms.setAdapter(privateRoomAdapter);
+        privateRoomAdapter.setOnRoomLongClickListener((anchor, room) ->
+                ContextMenuHelper.showRoomMenu(this, anchor, activeProfile.profileId, room));
+        RoomDragReorderHelper.attach(
+                binding.rvPrivateRooms, privateRoomAdapter, repo, () -> activeProfile != null ? activeProfile.profileId : null);
+
+        binding.btnAddRoom.setOnClickListener(v ->
+                CreateRoomDialog.show(this, repo, activeProfile.profileId, false, roomAdapter.getItemCount()));
+        binding.btnAddPrivateRoom.setOnClickListener(v ->
+                CreateRoomDialog.show(this, repo, activeProfile.profileId, true, 0));
 
         /* User list */
         userAdapter = new UserListAdapter(user -> {
             binding.drawerLayout.closeDrawer(GravityCompat.END);
-        });
-        userAdapter = new UserListAdapter(user -> {
-            binding.drawerLayout.closeDrawer(GravityCompat.END);
-            Fragment current =
-                    getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
+            Fragment current = getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
             if (current instanceof TextRoomFragment textFragment) {
                 textFragment.tagUser(user);
             }
         });
+        binding.rvUsers.setLayoutManager(new LinearLayoutManager(this));
         binding.rvUsers.setAdapter(userAdapter);
         userAdapter.setOnUserLongClickListener((anchor, user) -> {
-            Fragment current =
-                    getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
+            Fragment current = getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
             Runnable mentionAction = (current instanceof TextRoomFragment textFragment)
                     ? () -> {
                 binding.drawerLayout.closeDrawer(GravityCompat.END);
@@ -157,12 +175,9 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             binding.drawerLayout.closeDrawer(GravityCompat.START);
             customWindowManager.reopenWindow(win.profileId(), win.windowId());
         });
+        binding.rvOpenWindows.setLayoutManager(new LinearLayoutManager(this));
         binding.rvOpenWindows.setAdapter(openWindowsAdapter);
         refreshOpenWindowsList();
-
-        /* Show user pending actions when offline */
-        binding.bannerDisconnected.setOnClickListener(v -> showPendingActionsDialog());
-
 
         binding.tvServerName.setText(activeProfile.serverName);
         binding.topAppBar.setTitle(activeProfile.serverName);
@@ -170,20 +185,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         if (activeProfile.serverMotd != null) {
             binding.tvConnectMotd.setText(activeProfile.serverMotd);
         }
-
-        binding.rvRooms.setLayoutManager(new LinearLayoutManager(this));
-        binding.rvOpenWindows.setLayoutManager(new LinearLayoutManager(this));
-        binding.rvUsers.setLayoutManager(new LinearLayoutManager(this));
-
-        binding.topAppBar.setNavigationOnClickListener(v ->
-                binding.drawerLayout.openDrawer(GravityCompat.START));
-        binding.topAppBar.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == R.id.action_open_right_drawer) {
-                binding.drawerLayout.openDrawer(GravityCompat.END);
-                return true;
-            }
-            return false;
-        });
 
         binding.btnClientSettings.setOnClickListener(v -> {
             binding.drawerLayout.closeDrawer(GravityCompat.START);
@@ -217,7 +218,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         consumeLaunchExtras(intent);
     }
 
-
     private void applySystemBarInsets() {
         final int drawerPadPx = Math.round(12 * getResources().getDisplayMetrics().density);
         ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (v, windowInsets) -> {
@@ -229,10 +229,8 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                     (ViewGroup.MarginLayoutParams) binding.topAppBar.getLayoutParams();
             lp.topMargin = bars.top;
             binding.topAppBar.setLayoutParams(lp);
-
             int bottomInset = Math.max(bars.bottom, ime.bottom);
             binding.centerPaneContainer.setPadding(0, 0, 0, bottomInset);
-
             binding.leftDrawer.setPadding(
                     drawerPadPx, bars.top + drawerPadPx, drawerPadPx, bars.bottom + drawerPadPx);
             binding.rightDrawer.setPadding(
@@ -240,7 +238,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             return windowInsets;
         });
     }
-
     @Override
     protected void onStart() {
         super.onStart();
@@ -257,22 +254,18 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         onSessionEvent(new SessionEvent.PhaseChanged(pid, repo.getPhase(), repo.getLastStatusDetail()));
         onSessionEvent(new SessionEvent.StateUpdated(pid, repo.getSessionState()));
     }
-
-
     @Override
     protected void onStop() {
         AppViewportState.getInstance().clearSurface(viewportSurfaceKey);
         repo.removeListener(this);
         super.onStop();
     }
-
-
-    public void onSessionEvent(SessionEvent event) {
+    @Override
+    public void onSessionEvent(@NonNull SessionEvent event) {
         if (binding == null || activeProfile == null) {
             return;
         }
         ProfileId eventPid = event.profileId();
-
         if (event instanceof SessionEvent.CustomWindowOpened opened) {
             if (customWindowManager != null) {
                 Profile target = repo.findProfile(eventPid);
@@ -288,25 +281,21 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             }
             return;
         }
-
         if (!eventPid.equals(activeProfile.profileId)) {
             return;
         }
-
         if (event instanceof SessionEvent.PhaseChanged pc) {
             Profile fresh = repo.findProfile(eventPid);
             if (fresh != null) {
                 activeProfile = fresh;
             }
-
             updateDrawerServerHeader(activeProfile);
-            binding.tvConnectServerName.setText(activeProfile.serverName);   if (activeProfile.serverMotd != null) {
+            binding.tvConnectServerName.setText(activeProfile.serverName);
+            if (activeProfile.serverMotd != null) {
                 binding.tvConnectMotd.setText(activeProfile.serverMotd);
             }
             binding.tvConnectStatus.setText(pc.statusDetail());
-
             boolean isAuthenticatedSession = (activeProfile.authState == Profile.AuthState.AUTHENTICATED);
-
             switch (pc.phase()) {
                 case CONNECTING_SOCKET, AUTHENTICATING, DISCONNECTED -> {
                     if (isAuthenticatedSession) {
@@ -345,9 +334,31 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                 updateDrawerServerHeader(fresh);
             }
             SessionState state = su.state();
-            roomAdapter.submitList(state.rooms);
+            boolean canCreateRoom = state.hasPerm("createRoom");
+            boolean canCreatePrivate = state.hasPerm("createPrivateRoom");
+            boolean canRenameRoom = state.hasPerm("renameRoom");
+            binding.btnAddRoom.setVisibility(canCreateRoom ? View.VISIBLE : View.GONE);
+            binding.btnAddPrivateRoom.setVisibility(canCreatePrivate ? View.VISIBLE : View.GONE);
+            List<V1SharedRoom> publicRooms = new ArrayList<>();
+            List<V1SharedRoom> privateRooms = new ArrayList<>();
+            for (V1SharedRoom r : state.rooms) {
+                if (r.owner() != null) {
+                    privateRooms.add(r);
+                } else {
+                    publicRooms.add(r);
+                }
+            }
+            Comparator<V1SharedRoom> byPos =
+                    Comparator.comparingInt(r -> r.position() != null ? r.position() : 0);
+            publicRooms.sort(byPos);
+            privateRooms.sort(byPos);
+            roomAdapter.setSessionState(state);
+            privateRoomAdapter.setSessionState(state);
+            roomAdapter.setCanReorder(canRenameRoom);
+            privateRoomAdapter.setCanReorder(canRenameRoom);
+            roomAdapter.submitList(publicRooms);
+            privateRoomAdapter.submitList(privateRooms);
             userAdapter.submitList(state.users);
-
             boolean canShowRooms = repo.getPhase(activeProfile.profileId) == ConnectionPhase.CONNECTED_V1
                     || activeProfile.authState == Profile.AuthState.AUTHENTICATED;
             if (canShowRooms) {
@@ -373,29 +384,36 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         }
         ProfileId pid = activeProfile.profileId;
         boolean isAuthed = activeProfile.authState == Profile.AuthState.AUTHENTICATED;
-        boolean isConnected = repo.getPhase(activeProfile.profileId) == ConnectionPhase.CONNECTED_V1;
-        int pendingCount = new PendingActionOutbox(this).getCount(pid);
-
-        if (isAuthed && (!isConnected || pendingCount > 0)) {
+        boolean isConnected = repo.getPhase(pid) == ConnectionPhase.CONNECTED_V1;
+        int pendingCount = repo.getOutbox().getCount(pid);
+        List<String> warnings = repo.getDismissibleWarnings(pid);
+        if (isAuthed && !warnings.isEmpty()) {
             binding.bannerDisconnected.setVisibility(View.VISIBLE);
+            binding.tvDisconnectedBanner.setText(getString(R.string.upload_failed_banner, warnings.get(0)));
+            binding.tvPendingActionsBadge.setText(R.string.dismiss);
+            binding.bannerDisconnected.setOnClickListener(v -> repo.dismissTopWarning(pid));
+        } else if (isAuthed && (!isConnected || pendingCount > 0)) {
+            binding.bannerDisconnected.setVisibility(View.VISIBLE);
+            binding.tvDisconnectedBanner.setText(
+                    isConnected ? R.string.sending_backlog : R.string.connection_lost
+            );
             binding.tvPendingActionsBadge.setText(pendingCount > 0 ? (pendingCount + " pending") : "");
+            binding.bannerDisconnected.setOnClickListener(v ->
+                    PendingActionsDialog.show(this, repo, pid, this::updateDisconnectedBanner));
         } else {
             binding.bannerDisconnected.setVisibility(View.GONE);
         }
     }
-
     private void showPreLoginState() {
         binding.scrollPreLogin.setVisibility(View.VISIBLE);
         binding.emptyCenterPlaceholder.setVisibility(View.GONE);
     }
-
     private void showPostLoginState() {
         binding.scrollPreLogin.setVisibility(View.GONE);
         boolean hasSelectedRoom = repo.getSessionState().viewingRoomId != null;
         binding.emptyCenterPlaceholder.setVisibility(hasSelectedRoom ? View.GONE : View.VISIBLE);
         binding.roomFragmentContainer.setVisibility(hasSelectedRoom ? View.VISIBLE : View.GONE);
     }
-
     private void updateAuthFormVisibility() {
         binding.tilAuth2fa.setVisibility(isTwoFactorStep ? View.VISIBLE : View.GONE);
         binding.tilAuthUsername.setVisibility(!isTwoFactorStep && isSignUpMode ? View.VISIBLE : View.GONE);
@@ -413,7 +431,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             binding.btnAuthToggleMode.setText(R.string.sign_up_arrow);
         }
     }
-
     private void updateDrawerServerHeader(@Nullable Profile profile) {
         if (profile == null) {
             binding.tvServerName.setText(R.string.no_server);
@@ -425,7 +442,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                 ? profile.serverName
                 : profile.authority;
         binding.tvServerName.setText(serverTitle);
-
         String iconUrl = repo.getRoomCache().getServerIconUrl(profile);
         Glide.with(binding.ivServerIcon)
                 .load(iconUrl)
@@ -435,50 +451,12 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                 .fitCenter()
                 .into(binding.ivServerIcon);
     }
-
-    private void showWsError(String message) {
+    private void showWsError(@NonNull String message) {
         binding.cardWsError.setVisibility(View.VISIBLE);
         binding.tvWsError.setText(message);
     }
-
-    private void showPendingActionsDialog() {
-        if (activeProfile == null) {
-            return;
-        }
-        ProfileId pid = activeProfile.profileId;
-        PendingActionOutbox outbox = new PendingActionOutbox(this);
-        List<PendingAction> items = outbox.listForProfile(pid);
-        if (items.isEmpty()) {
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle("Pending Actions")
-                    .setMessage("Some actions can be kept and performed on next reconnect.")
-                    .setPositiveButton("Close", null)
-                    .show();
-            return;
-        }
-
-        CharSequence[] labels = new CharSequence[items.size()];
-        for (int i = 0; i < items.size(); i++) {
-            labels[i] = "• " + items.get(i).description() + "  (tap to remove)";
-        }
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Pending Actions (" + items.size() + ")")
-                .setItems(labels, (dialog, which) -> {
-                    if (which >= 0 && which < items.size()) {
-                        outbox.removeAction(pid, items.get(which).actionId());
-                        updateDisconnectedBanner();
-                        if (outbox.getCount(pid) > 0) {
-                            showPendingActionsDialog();
-                        }
-                    }
-                })
-                .setNegativeButton("Close", null)
-                .show();
-    }
-
-
-    private static String describeCloseCode(int code, String reason) {
+    @NonNull
+    private static String describeCloseCode(int code, @Nullable String reason) {
         String label = switch (code) {
             case 1000 -> "Normal closure";
             case 3001 -> "Invalid protocol packet";
@@ -491,8 +469,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         String suffix = (reason != null && !reason.isEmpty()) ? (": " + reason) : "";
         return "Close " + code + " (" + label + ")" + suffix;
     }
-
-    private void renderRoom(V1SharedRoom room) {
+    private void renderRoom(@NonNull V1SharedRoom room) {
         ProfileId boundProfileId = activeProfile.profileId;
         displayedProfileId = boundProfileId;
         displayedRoomId = room.id();
@@ -503,9 +480,9 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                 room.id()
         );
         NotificationHelper.clearRoomNotification(this, activeProfile, room.id());
-        binding.topAppBar.setTitle(room.name());
+        SessionState st = repo.getSessionState(boundProfileId);
+        binding.topAppBar.setTitle(st != null ? st.resolveRoomName(room) : room.name());
         repo.setViewingRoom(boundProfileId, room.id());
-
         binding.emptyCenterPlaceholder.setVisibility(View.GONE);
         binding.roomFragmentContainer.setVisibility(View.VISIBLE);
         binding.drawerLayout.closeDrawer(GravityCompat.START);
@@ -521,15 +498,13 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                     .commit();
         }
     }
-
-    private void applyProfileAuthDefaults(Profile profile) {
+    private void applyProfileAuthDefaults(@NonNull Profile profile) {
         isSignUpMode = profile.startInSignUp;
         isTwoFactorStep = false;
         binding.etAuthInvite.setText(profile.pendingInviteCode != null ? profile.pendingInviteCode : "");
         binding.cardWsError.setVisibility(View.GONE);
         updateAuthFormVisibility();
     }
-
     private void setupProfileSwitcher() {
         binding.btnSwitchProfile.setOnClickListener(v -> {
             binding.drawerLayout.closeDrawer(GravityCompat.START);
@@ -540,22 +515,19 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                     activeProfile = profile;
                     profileStore.saveAndActivate(profile);
                     applyProfileAuthDefaults(profile);
-
                     Fragment existing =
                             getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
                     if (existing != null) {
                         getSupportFragmentManager().beginTransaction().remove(existing).commitNow();
                     }
-
                     binding.roomFragmentContainer.setVisibility(View.GONE);
                     binding.emptyCenterPlaceholder.setVisibility(View.VISIBLE);
                     binding.emptyCenterPlaceholder.setText(R.string.connecting);
                     roomAdapter.submitList(List.of());
+                    privateRoomAdapter.submitList(List.of());
                     userAdapter.submitList(List.of());
-
                     String headerTitle = profile.serverName != null ? profile.serverName : profile.authority;
                     binding.topAppBar.setTitle(headerTitle);
-
                     refreshOpenWindowsList();
                     repo.switchProfile(profile);
                 }
@@ -564,7 +536,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                     repo.dispatch(new SessionAction.Logout(profile.profileId));
                     recreate();
                 }
-
                 @Override
                 public void onProfileDeleted(Profile profile) {
                     Profile next = profileStore.getActive();
@@ -575,18 +546,14 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                         recreate();
                     }
                 }
-
                 @Override
                 public void onAddProfileRequested() {
                     startActivity(new Intent(MainActivity.this, AddProfileActivity.class));
                 }
-
             });
             sheet.show(getSupportFragmentManager(), "profile_switcher");
         });
     }
-
-
     private void setupAuthForm() {
         applyProfileAuthDefaults(activeProfile);
         isSignUpMode = activeProfile.startInSignUp;
@@ -594,18 +561,15 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             binding.etAuthInvite.setText(activeProfile.pendingInviteCode);
         }
         updateAuthFormVisibility();
-
         binding.btnAuthToggleMode.setOnClickListener(v -> {
             isTwoFactorStep = false;
             isSignUpMode = !isSignUpMode;
             updateAuthFormVisibility();
         });
-
         binding.btnAuthSubmit.setOnClickListener(v -> {
             binding.cardWsError.setVisibility(View.GONE);
             binding.tilAuthEmail.setError(null);
             binding.tilAuthPassword.setError(null);
-
             ProfileId pid = activeProfile.profileId;
             if (isTwoFactorStep) {
                 String code = textOf(binding.etAuth2fa);
@@ -616,7 +580,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                 repo.dispatch(new SessionAction.SubmitTwoFactor(pid, code));
                 return;
             }
-
             String email = textOf(binding.etAuthEmail);
             String password = textOf(binding.etAuthPassword);
             if (email.isEmpty()) {
@@ -637,46 +600,47 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             } else {
                 repo.dispatch(new SessionAction.Login(pid, email, password));
             }
-
         });
     }
-
-    private static String textOf(TextInputEditText et) {
+    @NonNull
+    private static String textOf(@NonNull TextInputEditText et) {
         return et.getText() == null ? "" : et.getText().toString().trim();
     }
-
     private void consumeLaunchExtras(@Nullable Intent intent) {
         if (intent == null) {
-            Log.i("Main", "consumeLaunchExtras: intent is null");
             return;
         }
         UUID pidUuid = extractUuidExtra(intent, EXTRA_PROFILE_ID);
         UUID ridUuid = extractUuidExtra(intent, EXTRA_ROOM_ID);
         Uri imageUri = IntentCompat.getParcelableExtra(intent, EXTRA_IMAGE_URI, Uri.class);
-        Log.i("Main", "consumeLaunchExtras: action=" + intent.getAction()
-                + " pid=" + pidUuid + " rid=" + ridUuid + " uri=" + imageUri
-                + " extras=" + intent.getExtras());
-
+        int messageIdx = intent.getIntExtra(EXTRA_MESSAGE_IDX, -1);
         ProfileId profileId = pidUuid != null ? ProfileId.of(pidUuid) : null;
         RoomId roomId = ridUuid != null ? RoomId.of(ridUuid) : null;
-
         if (profileId == null && roomId == null && imageUri == null) {
             return;
         }
-
         if (roomId != null) {
             pendingDestinationRoomId = roomId;
         }
         if (imageUri != null) {
             pendingSharedImageUri = imageUri;
         }
-
+        if (messageIdx >= 0) {
+            pendingTargetMessageIdx = messageIdx;
+        }
         switchToProfile(profileId);
         switchToRoom(roomId);
     }
-
     @Nullable
     private static UUID extractUuidExtra(@NonNull Intent intent, @NonNull String key) {
+        UUID uuid = IntentCompat.getSerializableExtra(intent, key, UUID.class);
+        if (uuid != null) {
+            return uuid;
+        }
+        ProfileId profileId = IntentCompat.getSerializableExtra(intent, key, ProfileId.class);
+        if (profileId != null) {
+            return profileId.value();
+        }
         String str = intent.getStringExtra(key);
         if (str != null && !str.isEmpty()) {
             try {
@@ -685,10 +649,8 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                 return null;
             }
         }
-        return IntentCompat.getSerializableExtra(intent, key, UUID.class);
+        return null;
     }
-
-
     private void switchToProfile(@Nullable ProfileId targetId) {
         if (targetId == null) {
             return;
@@ -700,16 +662,13 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         if (activeProfile != null && activeProfile.profileId.equals(target.profileId)) {
             return;
         }
-
         displayedProfileId = null;
         displayedRoomId = null;
         AppViewportState.getInstance().clearSurface(viewportSurfaceKey);
-
         activeProfile = target;
         profileStore.saveAndActivate(target);
         applyProfileAuthDefaults(target);
         updateDrawerServerHeader(target);
-
         Fragment existing =
                 getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
         if (existing != null) {
@@ -720,12 +679,11 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         binding.emptyCenterPlaceholder.setText(R.string.connecting);
         binding.topAppBar.setTitle(target.serverName != null ? target.serverName : target.authority);
         roomAdapter.submitList(List.of());
+        privateRoomAdapter.submitList(List.of());
         userAdapter.submitList(List.of());
-
         repo.switchProfile(target);
         ensureAnyRoomSelected();
     }
-
     private void switchToRoom(@Nullable RoomId targetRoomId) {
         if (targetRoomId == null || activeProfile == null) {
             return;
@@ -738,33 +696,36 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         if (targetRoom == null) {
             return;
         }
-
         Uri pendingUri = null;
+        int targetMsgIdx = -1;
         if (targetRoom.id().equals(pendingDestinationRoomId)) {
             pendingDestinationRoomId = null;
             pendingUri = pendingSharedImageUri;
             pendingSharedImageUri = null;
+            targetMsgIdx = pendingTargetMessageIdx;
+            pendingTargetMessageIdx = -1;
         }
-
         boolean alreadyOpen = activeProfile.profileId.equals(displayedProfileId)
                 && targetRoomId.equals(displayedRoomId)
                 && getSupportFragmentManager().findFragmentById(R.id.room_fragment_container) != null;
-
         if (!alreadyOpen) {
             renderRoom(targetRoom);
         } else {
             binding.drawerLayout.closeDrawer(GravityCompat.START);
         }
-
-        if (pendingUri != null) {
+        if (pendingUri != null || targetMsgIdx >= 0) {
             getSupportFragmentManager().executePendingTransactions();
             Fragment f = getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
             if (f instanceof TextRoomFragment textFrag) {
-                textFrag.attachImageUri(pendingUri);
+                if (pendingUri != null) {
+                    textFrag.attachImageUri(pendingUri);
+                }
+                if (targetMsgIdx >= 0) {
+                    textFrag.scrollToMessageIdx(targetMsgIdx);
+                }
             }
         }
     }
-
     private void ensureAnyRoomSelected() {
         if (activeProfile == null) {
             return;
@@ -773,12 +734,10 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         if (state == null || state.rooms.isEmpty()) {
             return;
         }
-
         if (pendingDestinationRoomId != null && state.findRoom(pendingDestinationRoomId) != null) {
             switchToRoom(pendingDestinationRoomId);
             return;
         }
-
         Fragment current =
                 getSupportFragmentManager().findFragmentById(R.id.room_fragment_container);
         boolean currentStillValid = current != null
@@ -788,7 +747,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         if (currentStillValid) {
             return;
         }
-
         for (V1SharedRoom r : state.rooms) {
             if (r.type() == V1SharedRoomType.TEXT) {
                 renderRoom(r);
@@ -796,14 +754,12 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             }
         }
     }
-
     private void refreshOpenWindowsList() {
         if (openWindowsAdapter == null || customWindowManager == null || activeProfile == null) {
             return;
         }
         openWindowsAdapter.submitList(customWindowManager.getWindowsForProfile(activeProfile.profileId));
     }
-
     @Override
     protected void onDestroy() {
         if (customWindowManager != null) {
@@ -811,7 +767,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         }
         super.onDestroy();
     }
-
     @Override
     protected void onThemeUpdated() {
         if (binding != null) {
@@ -819,5 +774,4 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         }
         Glide.get(this).clearMemory();
     }
-
 }

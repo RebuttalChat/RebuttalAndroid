@@ -394,7 +394,7 @@ public final class VoiceSessionManager {
         List<CameraEnumerationAndroid.CaptureFormat> formats =
                 enumerator.getSupportedFormats(chosenDevice);
         if (formats != null) {
-            for (org.webrtc.CameraEnumerationAndroid.CaptureFormat fmt : formats) {
+            for (CameraEnumerationAndroid.CaptureFormat fmt : formats) {
                 int fmtShort = Math.min(fmt.width, fmt.height);
                 int fmtLong = Math.max(fmt.width, fmt.height);
                 if (fmtShort <= shortSideLimit && fmtLong <= longSideLimit) {
@@ -468,6 +468,7 @@ public final class VoiceSessionManager {
         if (svc != null) {
             svc.updateVoiceForegroundState(inCall, localWebcamEnabled);
         }
+        assert (svc != null);
         if (inCall && activeProfileId != null && activeVoiceRoomId != null) {
             SessionRepository repo = SessionRepository.getInstance(appContext);
             Profile profile = repo.findProfile(activeProfileId);
@@ -477,7 +478,6 @@ public final class VoiceSessionManager {
             int participantCount = (room != null && room.peers() != null && !room.peers().isEmpty())
                     ? room.peers().size()
                     : (peerStates.size() + 1);
-            boolean showNotifActions = !android.provider.Settings.canDrawOverlays(appContext);
             NotificationHelper.updateActiveCallNotification(
                     appContext,
                     profile,

@@ -1,6 +1,7 @@
 package uk.co.rebuttalchat.rebuttal.ui;
 
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
@@ -14,7 +15,7 @@ import uk.co.rebuttalchat.rebuttal.databinding.ItemUserBinding;
 public final class UserListAdapter extends RecyclerView.Adapter<UserListAdapter.VH> {
     private List<V1SharedUser> items = Collections.emptyList();
     public interface OnUserLongClickListener {
-        void onUserLongClicked(android.view.View anchor, V1SharedUser user);
+        void onUserLongClicked(View anchor, V1SharedUser user);
     }
     private OnUserLongClickListener longClickListener;
 

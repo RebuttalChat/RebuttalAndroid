@@ -11,6 +11,7 @@ import uk.co.rebuttalchat.java.protocol.UserId;
  * @param isMention Was it to us?
  */
 public record UnreadEntry(
+        long idx,
         UserId userId,
         String avatarUrlOverride,
         String senderName,

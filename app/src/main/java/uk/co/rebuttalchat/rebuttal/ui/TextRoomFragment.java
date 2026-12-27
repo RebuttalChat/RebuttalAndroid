@@ -1,33 +1,36 @@
 package uk.co.rebuttalchat.rebuttal.ui;
 
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
-import android.database.Cursor;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.provider.OpenableColumns;
+import android.provider.MediaStore;
 import android.text.Editable;
-import android.util.Base64;
+import android.view.GestureDetector;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.PopupMenu;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -41,10 +44,14 @@ import java.util.concurrent.Executors;
 import uk.co.rebuttalchat.java.protocol.RoomId;
 import uk.co.rebuttalchat.java.protocol.UserId;
 import uk.co.rebuttalchat.java.protocol.V1SharedMessageReal;
+import uk.co.rebuttalchat.java.protocol.V1SharedMessageReference;
+import uk.co.rebuttalchat.java.protocol.V1SharedUpload;
 import uk.co.rebuttalchat.java.protocol.V1SharedUser;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
+import uk.co.rebuttalchat.rebuttal.R;
 import uk.co.rebuttalchat.rebuttal.connect.ConnectionPhase;
 import uk.co.rebuttalchat.rebuttal.connect.Profile;
+import uk.co.rebuttalchat.rebuttal.connect.ProfileCache;
 import uk.co.rebuttalchat.rebuttal.connect.RoomMessageListener;
 import uk.co.rebuttalchat.rebuttal.connect.SessionAction;
 import uk.co.rebuttalchat.rebuttal.connect.SessionEvent;
@@ -52,17 +59,80 @@ import uk.co.rebuttalchat.rebuttal.connect.SessionEventListener;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.connect.SessionState;
 import uk.co.rebuttalchat.rebuttal.databinding.FragmentTextRoomBinding;
+import uk.co.rebuttalchat.rebuttal.databinding.ItemPendingAttachmentBinding;
+import uk.co.rebuttalchat.rebuttal.databinding.ItemPendingReplyBinding;
+import uk.co.rebuttalchat.rebuttal.settings.ChatLayoutMode;
+import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
+import uk.co.rebuttalchat.rebuttal.settings.MessageSwipeAction;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
+import uk.co.rebuttalchat.rebuttal.ui.messages.AttachmentSheets;
+import uk.co.rebuttalchat.rebuttal.ui.messages.AttachmentStager;
+import uk.co.rebuttalchat.rebuttal.ui.messages.MessageAdapter;
+import uk.co.rebuttalchat.rebuttal.ui.messages.MessageContextMenuHelper;
+import uk.co.rebuttalchat.rebuttal.ui.messages.MessageSwipeCallback;
+import uk.co.rebuttalchat.rebuttal.ui.messages.PendingAttachmentItem;
+import uk.co.rebuttalchat.rebuttal.ui.messages.TimeOverlayMode;
 
 public final class TextRoomFragment extends Fragment
-        implements SessionEventListener,
-        RoomMessageListener {
+        implements SessionEventListener, RoomMessageListener {
     private static final String ARG_PROFILE_ID = "profile_id";
     private static final String ARG_ROOM_ID = "room_id";
     private static final String ARG_IS_BUBBLE = "is_bubble";
 
-    private Uri pendingImageUri;
+    private final Map<Long, V1SharedMessageReference> pendingReplies = new LinkedHashMap<>();
+    private final Map<Long, String> pendingReplyLabels = new LinkedHashMap<>();
+    private final List<PendingAttachmentItem> pendingAttachments = new ArrayList<>();
+    private final Map<UserId, String> pendingTags = new LinkedHashMap<>();
+    private final Set<Long> requestedGapSegments = new HashSet<>();
+    private final AttachmentSheets.AttachOptionsController attachOptionsController =
+            new AttachmentSheets.AttachOptionsController();
+    private final AttachmentSheets.ExistingUploadsController existingUploadsController =
+            new AttachmentSheets.ExistingUploadsController();
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+
+    private String draftMessageId = UUID.randomUUID().toString();
     private Uri cameraCaptureUri;
+    private long pendingScrollMessageIdx = -1;
+    private final ActivityResultLauncher<PickVisualMediaRequest> pickMediaLauncher =
+            registerForActivityResult(new ActivityResultContracts.PickMultipleVisualMedia(), uris -> {
+                if (uris != null && !uris.isEmpty()) {
+                    for (Uri uri : uris) {
+                        attachImageUri(uri);
+                    }
+                }
+            });
+
+    private final ActivityResultLauncher<Uri> takePictureLauncher =
+            registerForActivityResult(new ActivityResultContracts.TakePicture(), success -> {
+                if (success && cameraCaptureUri != null) {
+                    attachImageUri(cameraCaptureUri);
+                }
+            });
+
+    private final ActivityResultLauncher<Intent> takeVideoLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == Activity.RESULT_OK) {
+                    Uri videoUri = (result.getData() != null && result.getData().getData() != null)
+                            ? result.getData().getData()
+                            : cameraCaptureUri;
+                    if (videoUri != null) {
+                        attachImageUri(videoUri);
+                    }
+                }
+            });
+
+    private FragmentTextRoomBinding binding;
+    private SessionRepository repo;
+    private ProfileId profileId;
+    private RoomId roomId;
+    private boolean isBubble;
+    private MessageAdapter adapter;
+    private LinearLayoutManager layoutManager;
+
+    private boolean loadingOlder = false;
+    private boolean isInitialBackfilling = true;
+    private boolean followLatest = true;
+    private long currentLowestSegment = Long.MAX_VALUE;
 
     public static TextRoomFragment newInstance(ProfileId profileId, RoomId roomId) {
         return newInstance(profileId, roomId, false);
@@ -79,39 +149,6 @@ public final class TextRoomFragment extends Fragment
         f.setArguments(args);
         return f;
     }
-
-    private final ExecutorService ioExecutor =
-            Executors.newSingleThreadExecutor();
-
-    private final ActivityResultLauncher<String> pickImageLauncher =
-            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-                if (uri != null) {
-                    attachImageUri(uri);
-                }
-            });
-
-    private final ActivityResultLauncher<Uri> takePictureLauncher =
-            registerForActivityResult(new ActivityResultContracts.TakePicture(), success -> {
-                if (success && cameraCaptureUri != null) {
-                    attachImageUri(cameraCaptureUri);
-                }
-            });
-
-    private FragmentTextRoomBinding binding;
-    private SessionRepository repo;
-    private ProfileId profileId;
-    private RoomId roomId;
-    private boolean isBubble;
-    private MessageAdapter adapter;
-    private LinearLayoutManager layoutManager;
-    private final Map<UserId, String> pendingTags = new LinkedHashMap<>();
-
-    private boolean initialLoadDone = false;
-    private boolean loadingOlder = false;
-    private boolean isInitialBackfilling = true;
-    private boolean followLatest = true;
-    private int currentLowestSegment = Integer.MAX_VALUE;
-    private final Set<Integer> requestedGapSegments = new HashSet<>();
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -133,31 +170,48 @@ public final class TextRoomFragment extends Fragment
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         Profile boundProfile = repo.findProfile(profileId);
         String authority = boundProfile != null ? boundProfile.authority : "";
-        ThemeManager.ChatLayoutMode layoutMode = ThemeManager.getChatLayoutMode(requireContext());
+        ChatLayoutMode layoutMode = ThemeManager.getChatLayoutMode(requireContext());
 
         adapter = new MessageAdapter(authority, layoutMode);
         adapter.setOnSegmentGapListener(gap -> {
-            int seg = gap.toIdx() <= 0 ? 0 : (gap.toIdx() - 1) / 5;
+            long seg = gap.toIdx() <= 0 ? 0 : (gap.toIdx() - 1) / 5;
             if (profileId != null && requestedGapSegments.add(seg)) {
-                repo.dispatch(new SessionAction.FetchMessageHistory(
-                        profileId,
-                        roomId,
-                        seg
-                ));
+                repo.dispatch(new SessionAction.FetchMessageHistory(profileId, roomId, seg));
             }
         });
         adapter.setOnMessageLongClickListener((anchor, msg, resolvedImageUrl) ->
-                ContextMenuHelper.showMessageMenu(
-                        requireContext(), anchor, profileId, roomId, msg, resolvedImageUrl));
+                MessageContextMenuHelper.showMessageMenu(
+                        requireContext(), anchor, profileId, roomId, msg, this::startReplyingTo));
+        adapter.setOnReplyClickListener(this::scrollToMessageIdx);
         adapter.setOnline(repo.getPhase(profileId) == ConnectionPhase.CONNECTED_V1);
+
         layoutManager = new LinearLayoutManager(requireContext());
         layoutManager.setStackFromEnd(true);
-
         binding.rvMessages.setLayoutManager(layoutManager);
         binding.rvMessages.setAdapter(adapter);
+        new ItemTouchHelper(new MessageSwipeCallback(requireContext(), adapter, this::executeSwipeAction))
+                .attachToRecyclerView(binding.rvMessages);
 
-        binding.btnAttachImage.setOnClickListener(this::showAttachMenu);
-        binding.layoutPendingAttachment.setOnClickListener(v -> clearPendingAttachment());
+        GestureDetector tapDetector = new GestureDetector(
+                requireContext(),
+                new GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onSingleTapUp(@NonNull MotionEvent e) {
+                        dismissKeyboardAndInputFocus();
+                        return false;
+                    }
+                }
+        );
+        binding.rvMessages.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+            @Override
+            public boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
+                tapDetector.onTouchEvent(e);
+                return false;
+            }
+        });
+        binding.getRoot().setOnClickListener(v -> dismissKeyboardAndInputFocus());
+
+        binding.btnAttachImage.setOnClickListener(v -> showAttachMenu());
 
         binding.fabScrollToBottom.setOnClickListener(v -> {
             followLatest = true;
@@ -201,13 +255,15 @@ public final class TextRoomFragment extends Fragment
         List<V1SharedMessageReal> cached = repo.getRoomCache().getCachedRoomMessages(profileId, roomId);
         if (!cached.isEmpty()) {
             adapter.mergeBatch(cached);
-            initialLoadDone = true;
-            binding.rvMessages.scrollToPosition(adapter.getItemCount() - 1);
+            if (pendingScrollMessageIdx >= 0) {
+                tryConsumePendingMessageScroll();
+            } else {
+                binding.rvMessages.scrollToPosition(adapter.getItemCount() - 1);
+            }
+        } else if (pendingScrollMessageIdx >= 0) {
+            tryConsumePendingMessageScroll();
         }
-
-        if (pendingImageUri != null) {
-            attachImageUri(pendingImageUri);
-        }
+        renderPendingAttachmentsRow();
     }
 
     @Override
@@ -221,6 +277,7 @@ public final class TextRoomFragment extends Fragment
 
         SessionState state = repo.getSessionState(profileId);
         adapter.setContextState(
+                roomId,
                 state.myUserId,
                 state,
                 ThemeManager.getChatLayoutMode(requireContext())
@@ -235,13 +292,16 @@ public final class TextRoomFragment extends Fragment
         adapter.setOnline(onlineNow);
         if (onlineNow && profileId != null) {
             requestedGapSegments.clear();
-            repo.dispatch(new SessionAction.FetchMessageHistory(
-                    profileId,
-                    roomId,
-                    null
-            ));
+            repo.dispatch(new SessionAction.FetchMessageHistory(profileId, roomId, null));
         }
 
+    }
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (!isBubble && profileId != null) {
+            markLatestMessageSeenIfViewing(repo.getRoomCache().getCachedRoomMessages(profileId, roomId));
+        }
     }
 
     @Override
@@ -253,20 +313,18 @@ public final class TextRoomFragment extends Fragment
         repo.removeListener(this);
         super.onStop();
     }
-
-
     @Override
     public void onDestroyView() {
+        attachOptionsController.dismiss();
+        existingUploadsController.dismiss();
         binding = null;
         super.onDestroyView();
     }
-
     @Override
     public void onDestroy() {
         ioExecutor.shutdownNow();
         super.onDestroy();
     }
-
     @Override
     public void onSessionEvent(SessionEvent event) {
         if (binding == null || profileId == null) {
@@ -275,51 +333,63 @@ public final class TextRoomFragment extends Fragment
         if (event instanceof SessionEvent.PhaseChanged pc && pc.profileId().equals(profileId)) {
             boolean onlineNow = pc.phase() == ConnectionPhase.CONNECTED_V1;
             adapter.setOnline(onlineNow);
+            attachOptionsController.updateConnectionState(onlineNow);
             if (onlineNow) {
                 requestedGapSegments.clear();
-                repo.dispatch(new SessionAction.FetchMessageHistory(
-                        pc.profileId(),
-                        roomId,
-                        null
-                ));
+                repo.dispatch(new SessionAction.FetchMessageHistory(pc.profileId(), roomId, null));
             }
         } else if (event instanceof SessionEvent.StateUpdated su && su.profileId().equals(profileId)) {
             adapter.setContextState(
+                    roomId,
                     su.state().myUserId,
                     su.state(),
                     ThemeManager.getChatLayoutMode(requireContext())
             );
             updatePermissionsUi(su.state());
+        } else if (event instanceof SessionEvent.UploadsReady ur && ur.profileId().equals(profileId)) {
+            SessionState st = repo.getSessionState(profileId);
+            if (st.myUserId == null || st.myUserId.equals(ur.ownerId())) {
+                existingUploadsController.populate(
+                        requireContext(), repo.findProfile(profileId), ur.uploads(), this::attachExistingUpload);
+            }
+        } else if (event instanceof SessionEvent.UploadReceipt rec && rec.profileId().equals(profileId)) {
+            renderPendingAttachmentsRow();
+        } else if (event instanceof SessionEvent.PendingActionsChanged pac && pac.profileId().equals(profileId)) {
+            renderPendingAttachmentsRow();
+        } else if (event instanceof SessionEvent.Notice notice && notice.profileId().equals(profileId)) {
+            if (notice.reqId() != null) {
+                for (PendingAttachmentItem item : pendingAttachments) {
+                    if (notice.reqId().equals(item.uploadReqId())) {
+                        renderPendingAttachmentsRow();
+                        Toast.makeText(requireContext(), notice.message(), Toast.LENGTH_SHORT).show();
+                        break;
+                    }
+                }
+            }
         }
     }
-
-
+    @Override
     public void onRoomMessagesUpdated(
             ProfileId updatedProfileId,
             RoomId updatedRoomId,
             List<V1SharedMessageReal> allCachedMessages,
-            @Nullable Integer updatedSegment
+            @Nullable Long updatedSegment
     ) {
         if (binding == null || !updatedProfileId.equals(profileId) || !updatedRoomId.equals(roomId)) {
             return;
         }
-
         if (updatedSegment != null) {
             loadingOlder = false;
             if (updatedSegment < currentLowestSegment) {
                 currentLowestSegment = updatedSegment;
             }
         }
-
         int prevCount = adapter.getItemCount();
         int firstVisible = layoutManager.findFirstVisibleItemPosition();
         View topView = firstVisible >= 0 ? layoutManager.findViewByPosition(firstVisible) : null;
         int topOffset = topView != null ? topView.getTop() : 0;
-
         adapter.mergeBatch(allCachedMessages);
-        initialLoadDone = true;
         int addedCount = adapter.getItemCount() - prevCount;
-
         if (updatedSegment != null) {
             if (isInitialBackfilling) {
                 if (adapter.getItemCount() > 0) {
@@ -344,8 +414,12 @@ public final class TextRoomFragment extends Fragment
         } else if (followLatest && adapter.getItemCount() > 0) {
             binding.rvMessages.scrollToPosition(adapter.getItemCount() - 1);
         }
+        if (pendingScrollMessageIdx >= 0) {
+            tryConsumePendingMessageScroll();
+        }
+        markLatestMessageSeenIfViewing(allCachedMessages);
     }
-    public void tagUser(V1SharedUser user) {
+    public void tagUser(@Nullable V1SharedUser user) {
         if (binding == null || user == null) {
             return;
         }
@@ -377,112 +451,116 @@ public final class TextRoomFragment extends Fragment
         }
     }
     private void maybeLoadOlderSegment() {
-        if (profileId == null || loadingOlder || currentLowestSegment <= 0 || currentLowestSegment == Integer.MAX_VALUE) {
+        if (profileId == null || loadingOlder || currentLowestSegment <= 0 || currentLowestSegment == Long.MAX_VALUE) {
             return;
         }
         loadingOlder = true;
-        repo.dispatch(new SessionAction.FetchMessageHistory(
-                profileId,
-                roomId,
-                currentLowestSegment - 1
-        ));
+        repo.dispatch(new SessionAction.FetchMessageHistory(profileId, roomId, currentLowestSegment - 1));
     }
-
     private void sendCurrentInput() {
         if (profileId == null) {
             return;
         }
         String text = binding.etMessageInput.getText() == null
                 ? "" : binding.etMessageInput.getText().toString().trim();
-        Uri imageToSend = pendingImageUri;
-        if (text.isEmpty() && imageToSend == null) {
+        List<PendingAttachmentItem> validAttachments = new ArrayList<>();
+        for (PendingAttachmentItem item : pendingAttachments) {
+            if (item.uploadReqId() != null && repo.isUploadFailed(item.uploadReqId())) {
+                continue;
+            }
+            validAttachments.add(item);
+        }
+        if (text.isEmpty() && validAttachments.isEmpty()) {
             return;
         }
         final ProfileId targetProfile = profileId;
         final RoomId targetRoom = roomId;
-        final List<UserId> tagsSnapshot = new ArrayList<>(pendingTags.size());
-        tagsSnapshot.addAll(pendingTags.keySet());
+        final List<UserId> tagsSnapshot = new ArrayList<>(pendingTags.keySet());
+        final List<V1SharedMessageReference> repliesSnapshot = List.copyOf(pendingReplies.values());
+        final String messageIdSnapshot = draftMessageId;
+        List<String> readyAttachments = new ArrayList<>();
+        for (PendingAttachmentItem item : validAttachments) {
+            if (item.existingUpload() != null) {
+                readyAttachments.add(item.existingUpload().path());
+            } else if (item.uploadReqId() != null) {
+                V1SharedUpload completed = repo.getCompletedUpload(item.uploadReqId());
+                if (completed != null) {
+                    readyAttachments.add(completed.path());
+                }
+            }
+        }
         binding.etMessageInput.setText("");
         pendingTags.clear();
         updatePendingTagsBanner();
-        clearPendingAttachment();
+        clearPendingReply();
+        pendingAttachments.clear();
+        draftMessageId = UUID.randomUUID().toString();
+        renderPendingAttachmentsRow();
         followLatest = true;
         binding.fabScrollToBottom.hide();
-        if (imageToSend == null) {
-            repo.dispatch(new SessionAction.SendMessage(
-                    targetProfile,
-                    targetRoom,
-                    text,
-                    null,
-                    tagsSnapshot,
-                    null,
-                    null
-            ));
-            return;
-        }
-        final String fileName = resolveFileName(imageToSend);
-        final Context appCtx = requireContext().getApplicationContext();
-        binding.btnSendMessage.setEnabled(false);
-        ioExecutor.execute(() -> {
-            try (InputStream is = appCtx.getContentResolver().openInputStream(imageToSend);
-                 ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
-                if (is == null) {
-                    throw new IOException("Unable to read image");
-                }
-                byte[] chunk = new byte[8192];
-                int n;
-                while ((n = is.read(chunk)) != -1) {
-                    buffer.write(chunk, 0, n);
-                }
-                String base64 = Base64.encodeToString(buffer.toByteArray(), Base64.NO_WRAP);
-
-                requireActivity().runOnUiThread(() -> {
-                    if (binding != null) {
-                        binding.btnSendMessage.setEnabled(true);
-                    }
-                    repo.dispatch(new SessionAction.SendMessage(
-                            targetProfile,
-                            targetRoom,
-                            text,
-                            null,
-                            tagsSnapshot,
-                            fileName,
-                            base64
-                    ));
-                });
-            } catch (Exception e) {
-                requireActivity().runOnUiThread(() -> {
-                    if (binding != null) {
-                        binding.btnSendMessage.setEnabled(true);
-                    }
-                    Toast.makeText(appCtx, "Failed to attach image: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                });
-            }
-        });
+        SessionAction.SendMessage sendMsg = new SessionAction.SendMessage(
+                targetProfile,
+                targetRoom,
+                text,
+                List.of(),
+                tagsSnapshot,
+                readyAttachments,
+                repliesSnapshot,
+                messageIdSnapshot
+        );
+        repo.submitDraftMessage(sendMsg);
     }
-
-
-    private void updatePermissionsUi(SessionState state) {
+    private void updatePermissionsUi(@NonNull SessionState state) {
         boolean canSend = state.hasPerm("sendMessage");
         binding.btnSendMessage.setEnabled(canSend);
         binding.etMessageInput.setEnabled(canSend);
-        binding.etMessageInput.setHint(canSend ? "Message..." : "You do not have permission to send messages");
+        binding.etMessageInput.setHint(canSend
+                ? getString(R.string.message_input_hint)
+                : getString(R.string.no_permission_send_messages));
     }
-    private void showAttachMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(requireContext(), anchor);
-        menu.getMenu().add(0, 1, 0, "Choose from device");
-        menu.getMenu().add(0, 2, 0, "Take photo");
-        menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == 1) {
-                pickImageLauncher.launch("image/*");
-                return true;
-            } else if (item.getItemId() == 2) {
+    private void showAttachMenu() {
+        boolean isConnected = repo.getPhase(profileId) == ConnectionPhase.CONNECTED_V1;
+        attachOptionsController.show(requireContext(), isConnected, new AttachmentSheets.AttachMenuCallbacks() {
+            @Override
+            public void onTakePhoto() {
                 launchCamera();
-                return true;
             }
-            return false;
+
+            @Override
+            public void onTakeVideo() {
+                launchVideoCamera();
+            }
+
+            @Override
+            public void onRecordVoiceNote() {
+                // TODO VOICE NOTES
+                //startVoiceNoteRecorder();
+            }
+
+            @Override
+            public void onOpenGallery() {
+                pickMediaLauncher.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageAndVideo.INSTANCE)
+                        .build());
+            }
+
+            @Override
+            public void onBrowseExistingUploads() {
+                if (profileId != null) {
+                    existingUploadsController.show(
+                            requireContext(),
+                            repo.findProfile(profileId),
+                            repo.getSessionState(profileId).myUploads,
+                            TextRoomFragment.this::attachExistingUpload
+                    );
+                }
+            }
         });
-        menu.show();
+
+    }
+    public void attachExistingUpload(@NonNull V1SharedUpload upload) {
+        pendingAttachments.add(new PendingAttachmentItem(null, null, upload, upload.fileName()));
+        renderPendingAttachmentsRow();
     }
     private void launchCamera() {
         try {
@@ -501,44 +579,272 @@ public final class TextRoomFragment extends Fragment
             Toast.makeText(requireContext(), "Camera unavailable: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
-    public void attachImageUri(Uri uri) {
-        if (uri == null) {
+    private void launchVideoCamera() {
+        try {
+            File dir = new File(requireContext().getCacheDir(), "camera");
+            if (!dir.exists()) {
+                dir.mkdirs();
+            }
+            File videoFile = new File(dir, "video_" + System.currentTimeMillis() + ".mp4");
+            cameraCaptureUri = FileProvider.getUriForFile(
+                    requireContext(),
+                    requireContext().getPackageName() + ".fileprovider",
+                    videoFile
+            );
+            Intent intent = new Intent(MediaStore.ACTION_VIDEO_CAPTURE)
+                    .putExtra(MediaStore.EXTRA_OUTPUT, cameraCaptureUri)
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            takeVideoLauncher.launch(intent);
+        } catch (Exception e) {
+            Toast.makeText(requireContext(), "Video camera unavailable: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+    public void attachImageUri(@Nullable Uri uri) {
+        if (uri == null || profileId == null) {
             return;
         }
-        this.pendingImageUri = uri;
+        final ProfileId targetProfile = profileId;
+        final String messageIdSnapshot = draftMessageId;
+        final String reqId = UUID.randomUUID().toString();
+        final Context appCtx = requireContext().getApplicationContext();
+        final String fileName = AttachmentStager.resolveFileName(appCtx, uri);
+        final boolean compress = new ClientPreferences(appCtx).isCompressUploadsEnabled();
+        pendingAttachments.add(new PendingAttachmentItem(reqId, uri, null, fileName));
+        renderPendingAttachmentsRow();
+        ioExecutor.execute(() -> {
+            File tmpFile = new File(new File(appCtx.getCacheDir(), "pending_uploads"), "tmp" + reqId + ".bin");
+            try {
+                AttachmentStager.StagedAttachment staged =
+                        AttachmentStager.stageToFile(appCtx, uri, tmpFile, compress);
+                SessionAction.UploadFile uploadAction = new SessionAction.UploadFile(
+                        targetProfile,
+                        fileName,
+                        staged.mimeType(),
+                        staged.stagedFile().getAbsolutePath(),
+                        reqId
+                );
+                repo.stageImmediateUpload(uploadAction, messageIdSnapshot);
+            } catch (Exception e) {
+                if (tmpFile.exists()) {
+                    tmpFile.delete();
+                }
+                repo.recordWarningForProfile(targetProfile, reqId, "Failed to read " + fileName);
+            }
+        });
+    }
+    private void renderPendingAttachmentsRow() {
         if (binding == null) {
             return;
         }
-        binding.layoutPendingAttachment.setVisibility(View.VISIBLE);
-        binding.tvPendingFilename.setText(resolveFileName(uri));
-        Glide.with(binding.ivPendingThumbnail)
-                .load(uri)
-                .centerCrop()
-                .into(binding.ivPendingThumbnail);
-    }
-    private void clearPendingAttachment() {
-        this.pendingImageUri = null;
-        if (binding != null) {
-            binding.layoutPendingAttachment.setVisibility(View.GONE);
-            binding.ivPendingThumbnail.setImageDrawable(null);
+        binding.layoutPendingAttachments.removeAllViews();
+        if (pendingAttachments.isEmpty()) {
+            binding.hsvPendingAttachments.setVisibility(View.GONE);
+            return;
         }
-    }
-    private String resolveFileName(Uri uri) {
-        String name = null;
-        if ("content".equals(uri.getScheme())) {
-            try (Cursor c = requireContext().getContentResolver()
-                    .query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                if (c != null && c.moveToFirst()) {
-                    name = c.getString(0);
+        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        Profile boundProfile = repo.findProfile(profileId);
+        for (int i = 0; i < pendingAttachments.size(); i++) {
+            final int index = i;
+            PendingAttachmentItem item = pendingAttachments.get(i);
+            ItemPendingAttachmentBinding pab =
+                    ItemPendingAttachmentBinding.inflate(inflater, binding.layoutPendingAttachments, false);
+            pab.ivPendingAttachmentThumb.setContentDescription(item.displayName());
+            boolean isFailed = item.uploadReqId() != null && repo.isUploadFailed(item.uploadReqId());
+            boolean isReady = item.existingUpload() != null
+                    || (item.uploadReqId() != null && repo.getCompletedUpload(item.uploadReqId()) != null);
+            if (isFailed) {
+                pab.ivPendingAttachmentThumb.setAlpha(0.35f);
+                pab.pbPendingAttachmentUploading.setVisibility(View.GONE);
+                pab.ivPendingAttachmentFailed.setVisibility(View.VISIBLE);
+            } else if (!isReady) {
+                pab.ivPendingAttachmentThumb.setAlpha(0.55f);
+                pab.pbPendingAttachmentUploading.setVisibility(View.VISIBLE);
+                pab.ivPendingAttachmentFailed.setVisibility(View.GONE);
+            } else {
+                pab.ivPendingAttachmentThumb.setAlpha(1.0f);
+                pab.pbPendingAttachmentUploading.setVisibility(View.GONE);
+                pab.ivPendingAttachmentFailed.setVisibility(View.GONE);
+            }
+            Object model = item.localUri() != null
+                    ? item.localUri()
+                    : (boundProfile != null
+                    ? ProfileCache.resolveServerUrl(boundProfile, item.existingUpload().path())
+                    : item.existingUpload().path());
+            Glide.with(pab.ivPendingAttachmentThumb)
+                    .load(model)
+                    .centerCrop()
+                    .placeholder(R.drawable.bg_image_placeholder)
+                    .into(pab.ivPendingAttachmentThumb);
+            pab.getRoot().setOnClickListener(v -> {
+                if (index >= 0 && index < pendingAttachments.size()) {
+                    PendingAttachmentItem removed = pendingAttachments.remove(index);
+                    if (removed.uploadReqId() != null && profileId != null) {
+                        repo.cancelStagedUpload(profileId, removed.uploadReqId());
+                    }
+                    renderPendingAttachmentsRow();
                 }
-            } catch (Exception ignored) {}
+            });
+            binding.layoutPendingAttachments.addView(pab.getRoot());
         }
-        if (name == null) {
-            String path = uri.getLastPathSegment();
-            name = (path != null && !path.isEmpty()) ? path : "image.jpg";
-        }
-        return name;
+        binding.hsvPendingAttachments.setVisibility(View.VISIBLE);
     }
-
-
+    private void markLatestMessageSeenIfViewing(@NonNull List<V1SharedMessageReal> messages) {
+        if (isBubble || !isResumed() || profileId == null || roomId == null || messages.isEmpty()) {
+            return;
+        }
+        long highestIdx = -1;
+        for (V1SharedMessageReal m : messages) {
+            long idx = m.ref().idx();
+            if (idx > highestIdx) {
+                highestIdx = idx;
+            }
+        }
+        if (highestIdx >= 0) {
+            repo.markRoomViewedUpTo(profileId, roomId, highestIdx);
+        }
+    }
+    private void startReplyingTo(@NonNull V1SharedMessageReal msg) {
+        if (binding == null) {
+            return;
+        }
+        long idx = msg.ref().idx();
+        if (pendingReplies.containsKey(idx)) {
+            pendingReplies.remove(idx);
+            pendingReplyLabels.remove(idx);
+        } else {
+            pendingReplies.put(idx, msg.ref());
+            SessionState state = repo.getSessionState(profileId);
+            String author = (msg.userName() != null && !msg.userName().isEmpty())
+                    ? msg.userName()
+                    : (msg.userId() != null ? state.findUserName(msg.userId()) : getString(R.string.system_sender));
+            String rawText = msg.text() != null ? msg.text() : "";
+            int nl = rawText.indexOf('\n');
+            int cr = rawText.indexOf('\r');
+            int cut = (nl >= 0 && cr >= 0) ? Math.min(nl, cr) : Math.max(nl, cr);
+            String firstLine = (cut >= 0 ? rawText.substring(0, cut) : rawText).trim();
+            String preview = !firstLine.isEmpty()
+                    ? firstLine
+                    : getString(!msg.attachment().isEmpty()
+                    ? R.string.reply_placeholder_attachment
+                    : R.string.reply_placeholder_message);
+            pendingReplyLabels.put(idx, author + ": " + preview);
+        }
+        updatePendingRepliesBanner();
+        if (!pendingReplies.isEmpty()) {
+            binding.etMessageInput.requestFocus();
+        }
+    }
+    private void updatePendingRepliesBanner() {
+        if (binding == null) {
+            return;
+        }
+        binding.layoutPendingReplies.removeAllViews();
+        if (pendingReplies.isEmpty()) {
+            binding.layoutPendingReplies.setVisibility(View.GONE);
+            return;
+        }
+        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        for (Map.Entry<Long, String> entry : pendingReplyLabels.entrySet()) {
+            final long msgIdx = entry.getKey();
+            ItemPendingReplyBinding rb =
+                    ItemPendingReplyBinding.inflate(inflater, binding.layoutPendingReplies, false);
+            rb.tvPendingReplyItem.setText(getString(R.string.replying_to_single, entry.getValue()));
+            rb.getRoot().setOnClickListener(v -> {
+                pendingReplies.remove(msgIdx);
+                pendingReplyLabels.remove(msgIdx);
+                updatePendingRepliesBanner();
+            });
+            binding.layoutPendingReplies.addView(rb.getRoot());
+        }
+        binding.layoutPendingReplies.setVisibility(View.VISIBLE);
+    }
+    private void clearPendingReply() {
+        pendingReplies.clear();
+        pendingReplyLabels.clear();
+        updatePendingRepliesBanner();
+    }
+    private void executeSwipeAction(@NonNull MessageSwipeAction action, @NonNull V1SharedMessageReal msg) {
+        switch (action) {
+            case NONE -> {}
+            case REPLY -> startReplyingTo(msg);
+            case REACT -> MessageContextMenuHelper.showEmojiReactionPicker(
+                    requireContext(), repo, profileId, msg.ref());
+            case COPY_TEXT -> {
+                String text = msg.text();
+                if (text != null && !text.isEmpty()) {
+                    ClipboardManager cm =
+                            (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("Message", text));
+                        Toast.makeText(requireContext(), R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show();
+                    }
+                }
+            }
+            case SHOW_TIMESTAMPS -> adapter.showTemporaryTimeOverlay(TimeOverlayMode.TIMESTAMP);
+            case SHOW_TIME_SINCE -> adapter.showTemporaryTimeOverlay(TimeOverlayMode.TIME_SINCE);
+        }
+    }
+    public void scrollToMessageIdx(long messageIdx) {
+        if (messageIdx < 0) {
+            return;
+        }
+        this.pendingScrollMessageIdx = messageIdx;
+        if (binding != null && adapter != null) {
+            dismissKeyboardAndInputFocus();
+            tryConsumePendingMessageScroll();
+        }
+    }
+    private void dismissKeyboardAndInputFocus() {
+        if (binding == null) {
+            return;
+        }
+        binding.etMessageInput.clearFocus();
+        InputMethodManager imm =
+                (InputMethodManager) requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(binding.getRoot().getWindowToken(), 0);
+        }
+    }
+    private void tryConsumePendingMessageScroll() {
+        if (pendingScrollMessageIdx < 0 || binding == null || adapter == null) {
+            return;
+        }
+        long targetIdx = pendingScrollMessageIdx;
+        int pos = adapter.findDisplayPositionForMessageIdx(targetIdx);
+        if (pos >= 0) {
+            followLatest = false;
+            isInitialBackfilling = false;
+            pendingScrollMessageIdx = -1;
+            dismissKeyboardAndInputFocus();
+            adapter.highlightMessage(targetIdx);
+            keepMessageInViewWithFlourish(targetIdx);
+            return;
+        }
+        long seg = targetIdx <= 0 ? 0 : (targetIdx - 1) / 5;
+        if (profileId != null && requestedGapSegments.add(seg)) {
+            repo.dispatch(new SessionAction.FetchMessageHistory(profileId, roomId, seg));
+        }
+    }
+    private void keepMessageInViewWithFlourish(long targetIdx) {
+        long[] checkDelaysMs = {0L, 120L, 280L, 480L};
+        for (long delay : checkDelaysMs) {
+            binding.rvMessages.postDelayed(() -> {
+                if (binding == null || adapter == null || layoutManager == null) {
+                    return;
+                }
+                dismissKeyboardAndInputFocus();
+                int pos = adapter.findDisplayPositionForMessageIdx(targetIdx);
+                if (pos < 0) {
+                    return;
+                }
+                int first = layoutManager.findFirstCompletelyVisibleItemPosition();
+                int last = layoutManager.findLastCompletelyVisibleItemPosition();
+                if (pos < first || pos > last || delay == 0L) {
+                    int rvHeight = binding.rvMessages.getHeight();
+                    int offset = rvHeight > 0 ? rvHeight / 3 : 0;
+                    layoutManager.scrollToPositionWithOffset(pos, offset);
+                }
+            }, delay);
+        }
+    }
 }

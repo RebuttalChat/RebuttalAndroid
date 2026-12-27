@@ -3,7 +3,6 @@ package uk.co.rebuttalchat.rebuttal.ui;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -73,14 +72,13 @@ public final class AppViewportState {
     }
 
     /**
-     * True when this room is currently displayed inside the main Activity UI
+     * True when this room is currently displayed inside the main Activity UI.
      */
-    public boolean isVoiceRoomDisplayedInActivity(@Nullable ProfileId profileId, @Nullable RoomId roomId) {
+    public boolean isRoomDisplayedInActivity(@Nullable ProfileId profileId, @Nullable RoomId roomId) {
         if (profileId == null || roomId == null) {
             return false;
         }
-        for (Map.Entry<String, ViewedRoom> entry : activeSurfaces.entrySet()) {
-            ViewedRoom vr = entry.getValue();
+        for (ViewedRoom vr : activeSurfaces.values()) {
             if (vr.kind() == SurfaceKind.ACTIVITY
                     && profileId.equals(vr.profileId())
                     && roomId.equals(vr.roomId())) {

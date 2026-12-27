@@ -19,7 +19,7 @@ public final class ProfileSession {
     public ConnectionPhase phase = ConnectionPhase.DISCONNECTED;
     public String statusDetail = "";
     public final Map<RoomId, List<UnreadEntry>> unreadByRoom = new ConcurrentHashMap<>();
-    public final Map<RoomId, Integer> catchupWatermarkByRoom = new ConcurrentHashMap<>();
+    public final Map<RoomId, Long> catchupWatermarkByRoom = new ConcurrentHashMap<>();
     public final Map<RoomId, List<V1SharedMessageReal>> catchupBufferByRoom = new ConcurrentHashMap<>();
     public boolean initialRoomsSynced = false;
 

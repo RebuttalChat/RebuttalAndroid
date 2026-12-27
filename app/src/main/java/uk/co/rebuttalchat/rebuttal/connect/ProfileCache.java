@@ -8,6 +8,8 @@ import android.os.Looper;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.bumptech.glide.Glide;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -16,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -33,8 +36,11 @@ import uk.co.rebuttalchat.java.protocol.RoomId;
 import uk.co.rebuttalchat.java.protocol.UserId;
 import uk.co.rebuttalchat.java.protocol.V1SharedContextMenuCollection;
 import uk.co.rebuttalchat.java.protocol.V1SharedMessageReal;
+import uk.co.rebuttalchat.java.protocol.V1SharedMessageReference;
+import uk.co.rebuttalchat.java.protocol.V1SharedReacts;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoomType;
+import uk.co.rebuttalchat.java.protocol.V1SharedUpload;
 import uk.co.rebuttalchat.java.protocol.V1SharedUser;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
 
@@ -52,9 +58,11 @@ public final class ProfileCache {
     private static final long DISK_FLUSH_DEBOUNCE_MS = 1_200L;
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
+    private final Context appContext;
     private final SharedPreferences prefs;
     /* If user wants to send attachments while offline, keep a copy on disk */
     private final File offlineMsgDir;
+
     private final CopyOnWriteArrayList<RoomMessageListener> messageListeners = new CopyOnWriteArrayList<>();
     private final Map<String, List<V1SharedMessageReal>> memoryMessages = new ConcurrentHashMap<>();
 
@@ -67,9 +75,9 @@ public final class ProfileCache {
     });
 
     public ProfileCache(Context context) {
-        Context appCtx = context.getApplicationContext();
-        this.prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        this.offlineMsgDir = new File(appCtx.getFilesDir(), "offline_msgs");
+        this.appContext = context.getApplicationContext();
+        this.prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.offlineMsgDir = new File(appContext.getFilesDir(), "offline_msgs");
         if (!offlineMsgDir.exists()) {
             offlineMsgDir.mkdirs();
         }
@@ -103,7 +111,19 @@ public final class ProfileCache {
                         ? V1SharedRoomType.VOICE
                         : V1SharedRoomType.TEXT;
                 int pos = o.optInt("position", i);
-                out.add(new CachedRoom(id, name, type, pos));
+                UserId owner = o.has("owner") && !o.isNull("owner")
+                        ? UserId.of(UUID.fromString(o.getString("owner")))
+                        : null;
+                List<UserId> members = List.of();
+                JSONArray membersArr = o.optJSONArray("members");
+                if (membersArr != null && membersArr.length() > 0) {
+                    List<UserId> parsed = new ArrayList<>(membersArr.length());
+                    for (int m = 0; m < membersArr.length(); m++) {
+                        parsed.add(UserId.of(UUID.fromString(membersArr.getString(m))));
+                    }
+                    members = List.copyOf(parsed);
+                }
+                out.add(new CachedRoom(id, name, type, pos, owner, members));
             }
             out.sort(Comparator.comparingInt(CachedRoom::position));
             return out;
@@ -127,8 +147,8 @@ public final class ProfileCache {
         List<CachedRoom> added = new ArrayList<>();
 
         for (V1SharedRoom r : liveRooms) {
-            int pos = r.position() != null ? r.position() : 0;
-            CachedRoom cr = new CachedRoom(r.id(), r.name(), r.type(), pos);
+            int pos = r.position();
+            CachedRoom cr = new CachedRoom(r.id(), r.name(), r.type(), pos, r.owner(), r.members());
             next.add(cr);
             nextIds.add(r.id());
             if (hadPrior && !priorMap.containsKey(r.id())) {
@@ -146,18 +166,7 @@ public final class ProfileCache {
             }
         }
 
-        JSONArray arr = new JSONArray();
-        for (CachedRoom cr : next) {
-            try {
-                JSONObject o = new JSONObject();
-                o.put("id", cr.id().toString());
-                o.put("name", cr.name());
-                o.put("type", cr.type() == V1SharedRoomType.VOICE ? "VOICE" : "TEXT");
-                o.put("position", cr.position());
-                arr.put(o);
-            } catch (Exception ignored) {}
-        }
-
+        JSONArray arr = createNextRooms(next);
         SharedPreferences.Editor ed = prefs.edit().putString("rooms_" + profileId, arr.toString());
         for (CachedRoom rem : removed) {
             ed.remove("seen_" + profileId + "_" + rem.id());
@@ -169,36 +178,63 @@ public final class ProfileCache {
         return new RoomDiff(added, removed);
     }
 
-    public int getLastSeenIdx(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
-        return prefs.getInt("seen_" + profileId + "_" + roomId, -1);
+    @NonNull
+    private static JSONArray createNextRooms(List<CachedRoom> next) {
+        JSONArray arr = new JSONArray();
+        for (CachedRoom cr : next) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("id", cr.id().toString());
+                o.put("name", cr.name());
+                o.put("type", cr.type() == V1SharedRoomType.VOICE ? "VOICE" : "TEXT");
+                o.put("position", cr.position());
+                if (cr.owner() != null) {
+                    o.put("owner", cr.owner().toString());
+                }
+                if (!cr.members().isEmpty()) {
+                    JSONArray membersArr = new JSONArray();
+                    for (UserId memberId : cr.members()) {
+                        membersArr.put(memberId.toString());
+                    }
+                    o.put("members", membersArr);
+                }
+                arr.put(o);
+            } catch (Exception ignored) {
+            }
+        }
+        return arr;
     }
 
-    public void markRoomSeenUpTo(@NonNull ProfileId profileId, @NonNull RoomId roomId, int idx) {
+    public long getLastSeenIdx(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
+        return prefs.getLong("seen_" + profileId + "_" + roomId, -1);
+    }
+
+    public void markRoomSeenUpTo(@NonNull ProfileId profileId, @NonNull RoomId roomId, long idx) {
         if (idx < 0) {
             return;
         }
         String key = "seen_" + profileId + "_" + roomId;
-        int current = prefs.getInt(key, -1);
+        long current = prefs.getLong(key, -1);
         if (idx > current) {
-            prefs.edit().putInt(key, idx).apply();
+            prefs.edit().putLong(key, idx).apply();
         }
     }
 
-    public int getLastNotifiedIdx(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
-        return prefs.getInt("notif_" + profileId + "_" + roomId, -1);
+    public long getLastNotifiedIdx(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
+        return prefs.getLong("notif_" + profileId + "_" + roomId, -1);
     }
 
-    public void markRoomNotifiedUpTo(@NonNull ProfileId profileId, @NonNull RoomId roomId, int idx) {
+    public void markRoomNotifiedUpTo(@NonNull ProfileId profileId, @NonNull RoomId roomId, long idx) {
         if (idx < 0) {
             return;
         }
         String key = "notif_" + profileId + "_" + roomId;
-        int current = prefs.getInt(key, -1);
+        long current = prefs.getLong(key, -1);
         if (idx > current) {
-            prefs.edit().putInt(key, idx).apply();
+            prefs.edit().putLong(key, idx).apply();
         }
     }
-    public int getHighWaterIdx(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
+    public long getHighWaterIdx(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
         return Math.max(getLastSeenIdx(profileId, roomId), getLastNotifiedIdx(profileId, roomId));
     }
 
@@ -211,7 +247,8 @@ public final class ProfileCache {
         for (String s : saved) {
             try {
                 out.add(RoomId.parse(s));
-            } catch (IllegalArgumentException ignored) {}
+            } catch (IllegalArgumentException ignored) {
+            }
         }
         return out;
     }
@@ -276,8 +313,10 @@ public final class ProfileCache {
                 if (u.avatar() != null && !u.avatar().isEmpty()) {
                     o.put("avatar", u.avatar());
                 }
+                o.put("public_seen", u.publicSeen());
                 arr.put(o);
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
         prefs.edit().putString("users_" + profileId, arr.toString()).apply();
     }
@@ -323,16 +362,21 @@ public final class ProfileCache {
             if (rawMenus != null && !rawMenus.isEmpty()) {
                 try {
                     state.contextMenus = V1SharedContextMenuCollection.fromJson(new JSONObject(rawMenus));
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
             }
         }
         if (state.rooms.isEmpty()) {
-
             List<CachedRoom> cached = getRooms(profile.profileId);
             if (!cached.isEmpty()) {
                 List<V1SharedRoom> restoredRooms = new ArrayList<>(cached.size());
                 for (CachedRoom cr : cached) {
-                    restoredRooms.add(new V1SharedRoom(cr.id(), cr.type(), cr.name(), List.of(), cr.position()));
+                    V1SharedRoom.Builder rb = V1SharedRoom.builder(
+                            cr.id(), cr.type(), cr.name(), List.of(), cr.position(), cr.members());
+                    if (cr.owner() != null) {
+                        rb.owner(cr.owner());
+                    }
+                    restoredRooms.add(rb.build());
                 }
                 state.setRooms(restoredRooms);
             }
@@ -348,123 +392,268 @@ public final class ProfileCache {
                         UserId uid = UserId.of(UUID.fromString(o.getString("id")));
                         String name = o.optString("name", "User");
                         String avatar = o.has("avatar") ? o.optString("avatar") : null;
-                        restoredUsers.add(new V1SharedUser(uid, List.of(), name, false, false, avatar, false));
+                        boolean publicSeen = o.optBoolean("public_seen", true);
+                        V1SharedUser.Builder ub = V1SharedUser.builder(uid, List.of(), name, false, false, false, publicSeen);
+                        if (avatar != null && !avatar.isEmpty()) {
+                            ub.avatar(avatar);
+                        }
+                        restoredUsers.add(ub.build());
                     }
                     state.setUsers(restoredUsers);
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if (state.myUploads.isEmpty()) {
+            List<V1SharedUpload> cachedUploads = getUploads(profile.profileId);
+            if (!cachedUploads.isEmpty()) {
+                state.myUploads = cachedUploads;
+                state.uploadsLoaded = true;
             }
         }
     }
 
-public synchronized void cacheRoomMessages(
-        @NonNull ProfileId profileId,
-        @NonNull RoomId roomId,
-        @NonNull List<V1SharedMessageReal> incoming,
-        @Nullable Integer segment
-) {
-    if (incoming.isEmpty()) {
-        return;
-    }
-    String key = cacheKey(profileId, roomId);
-    Map<Integer, V1SharedMessageReal> byIdx = new LinkedHashMap<>();
-    for (V1SharedMessageReal existing : getCachedRoomMessages(profileId, roomId)) {
-        if (existing.idx() != null) {
-            byIdx.put(existing.idx(), existing);
-        }
-    }
-    for (V1SharedMessageReal msg : incoming) {
-        if (msg != null && msg.idx() != null) {
-            byIdx.put(msg.idx(), msg);
-        }
-    }
-    List<V1SharedMessageReal> sorted = new ArrayList<>(byIdx.values());
-    sorted.sort(Comparator.comparingInt(m -> m.idx() != null ? m.idx() : Integer.MAX_VALUE));
-    if (sorted.size() > MAX_CACHED_MESSAGES_PER_ROOM) {
-        sorted = new ArrayList<>(sorted.subList(sorted.size() - MAX_CACHED_MESSAGES_PER_ROOM, sorted.size()));
-    }
-
-    List<V1SharedMessageReal> snapshot = List.copyOf(sorted);
-    memoryMessages.put(key, snapshot);
-    scheduleDiskFlush(profileId, roomId, key, snapshot);
-
-    MAIN_HANDLER.post(() -> {
-        for (RoomMessageListener l : messageListeners) {
-            l.onRoomMessagesUpdated(profileId, roomId, snapshot, segment);
-        }
-    });
-}
-
-private void scheduleDiskFlush(
-        @NonNull ProfileId profileId,
-        @NonNull RoomId roomId,
-        @NonNull String key,
-        @NonNull List<V1SharedMessageReal> snapshot
-) {
-    Runnable prev = pendingFlushes.remove(key);
-    if (prev != null) {
-        MAIN_HANDLER.removeCallbacks(prev);
-    }
-    Runnable task = () -> {
-        pendingFlushes.remove(key);
-        diskIo.execute(() -> writeRoomFileAtomic(profileId, roomId, snapshot));
-    };
-    pendingFlushes.put(key, task);
-    MAIN_HANDLER.postDelayed(task, DISK_FLUSH_DEBOUNCE_MS);
-}
-
-private void writeRoomFileAtomic(@NonNull ProfileId profileId, @NonNull RoomId roomId, @NonNull List<V1SharedMessageReal> snapshot) {
-    try {
+    public void updateUploads(@NonNull Profile profile, @NonNull List<V1SharedUpload> uploads) {
         JSONArray arr = new JSONArray();
-        for (V1SharedMessageReal m : snapshot) {
-            arr.put(m.toJson());
-        }
-        File target = roomMessageFile(profileId, roomId);
-        File tmp = new File(offlineMsgDir, target.getName() + ".tmp");
-        Files.write(tmp.toPath(), arr.toString().getBytes(StandardCharsets.UTF_8));
-        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-    } catch (Exception ignored) {}
-}
+        for (V1SharedUpload u : uploads) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("path", u.path());
+                if (u.thumbnail() != null) {
+                    o.put("thumbnail", u.thumbnail());
+                }
+                if (u.mimeType() != null) {
+                    o.put("mimeType", u.mimeType());
+                }
+                if (u.fileName() != null) {
+                    o.put("fileName", u.fileName());
+                }
+                if (u.userId() != null) {
+                    o.put("userId", u.userId().value().toString());
+                }
+                if (u.uploadedAt() != null) {
+                    o.put("uploadedAt", u.uploadedAt());
+                }
+                if (u.size() != null) {
+                    o.put("size", u.size());
+                }
+                if (u.duration() != null) {
+                    o.put("duration", u.duration());
+                }
+                arr.put(o);
 
-public synchronized List<V1SharedMessageReal> getCachedRoomMessages(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
-    String key = cacheKey(profileId, roomId);
-    List<V1SharedMessageReal> inMem = memoryMessages.get(key);
-    if (inMem != null) {
-        return inMem;
-    }
-    File f = roomMessageFile(profileId, roomId);
-    if (!f.exists()) {
-        memoryMessages.put(key, List.of());
-        return List.of();
-    }
-    try {
-        String raw = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
-        JSONArray arr = new JSONArray(raw);
-        List<V1SharedMessageReal> out = new ArrayList<>(arr.length());
-        for (int i = 0; i < arr.length(); i++) {
-            out.add(V1SharedMessageReal.fromJson(arr.getJSONObject(i)));
+                String thumbPath = (u.thumbnail() != null && !u.thumbnail().isEmpty())
+                        ? u.thumbnail()
+                        : u.path();
+                if (thumbPath != null && !thumbPath.isEmpty()) {
+                    String resolvedThumb = resolveServerUrl(profile, thumbPath);
+                    Glide.with(appContext).downloadOnly().load(resolvedThumb).submit();
+                }
+            } catch (Exception ignored) {}
         }
-        List<V1SharedMessageReal> immutable = List.copyOf(out);
-        memoryMessages.put(key, immutable);
-        return immutable;
-    } catch (Exception e) {
-        return List.of();
+        prefs.edit().putString("uploads_" + profile.profileId.value(), arr.toString()).apply();
     }
-}
 
-public synchronized void deleteCachedMessages(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
-    String key = cacheKey(profileId, roomId);
-    memoryMessages.remove(key);
-    Runnable prev = pendingFlushes.remove(key);
-    if (prev != null) {
-        MAIN_HANDLER.removeCallbacks(prev);
+    @NonNull
+    public List<V1SharedUpload> getUploads(@NonNull ProfileId profileId) {
+        String raw = prefs.getString("uploads_" + profileId.value(), null);
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        try {
+            JSONArray arr = new JSONArray(raw);
+            List<V1SharedUpload> list = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                String path = o.optString("path", "");
+                String thumbnail = o.has("thumbnail") ? o.optString("thumbnail", null) : null;
+                String mimeType = o.has("mimeType") ? o.optString("mimeType", null) : null;
+                String fileName = o.has("fileName") ? o.optString("fileName", null) : null;
+                UserId userId = o.has("userId") ? UserId.of(UUID.fromString(o.getString("userId"))) : null;
+                Long uploadedAt = o.has("uploadedAt") ? o.optLong("uploadedAt") : null;
+                Long size = o.has("size") ? o.optLong("size") : null;
+                Integer duration = o.has("duration") ? o.optInt("duration") : null;
+                list.add(new V1SharedUpload(path, thumbnail, mimeType, fileName, userId, uploadedAt, size, duration));
+            }
+            return Collections.unmodifiableList(list);
+        } catch (Exception e) {
+            return List.of();
+        }
     }
-    diskIo.execute(() -> {
+
+    public synchronized void cacheRoomMessages(
+            @NonNull ProfileId profileId,
+            @NonNull RoomId roomId,
+            @NonNull List<V1SharedMessageReal> incoming,
+            @Nullable Long segment
+    ) {
+        if (incoming.isEmpty()) {
+            return;
+        }
+        String key = cacheKey(profileId, roomId);
+        Map<Long, V1SharedMessageReal> byIdx = new LinkedHashMap<>();
+        for (V1SharedMessageReal existing : getCachedRoomMessages(profileId, roomId)) {
+            byIdx.put(existing.ref().idx(), existing);
+        }
+        for (V1SharedMessageReal msg : incoming) {
+            if (msg != null) {
+                byIdx.put(msg.ref().idx(), msg);
+            }
+        }
+        List<V1SharedMessageReal> sorted = new ArrayList<>(byIdx.values());
+        sorted.sort(Comparator.comparingLong(m -> m.ref().idx()));
+        if (sorted.size() > MAX_CACHED_MESSAGES_PER_ROOM) {
+            sorted = new ArrayList<>(sorted.subList(sorted.size() - MAX_CACHED_MESSAGES_PER_ROOM, sorted.size()));
+        }
+
+        List<V1SharedMessageReal> snapshot = List.copyOf(sorted);
+        memoryMessages.put(key, snapshot);
+        scheduleDiskFlush(profileId, roomId, key, snapshot);
+
+        MAIN_HANDLER.post(() -> {
+            for (RoomMessageListener l : messageListeners) {
+                l.onRoomMessagesUpdated(profileId, roomId, snapshot, segment);
+            }
+        });
+    }
+
+    private void scheduleDiskFlush(
+            @NonNull ProfileId profileId,
+            @NonNull RoomId roomId,
+            @NonNull String key,
+            @NonNull List<V1SharedMessageReal> snapshot
+    ) {
+        Runnable prev = pendingFlushes.remove(key);
+        if (prev != null) {
+            MAIN_HANDLER.removeCallbacks(prev);
+        }
+        Runnable task = () -> {
+            pendingFlushes.remove(key);
+            diskIo.execute(() -> writeRoomFileAtomic(profileId, roomId, snapshot));
+        };
+        pendingFlushes.put(key, task);
+        MAIN_HANDLER.postDelayed(task, DISK_FLUSH_DEBOUNCE_MS);
+    }
+
+    private void writeRoomFileAtomic(@NonNull ProfileId profileId, @NonNull RoomId roomId, @NonNull List<V1SharedMessageReal> snapshot) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (V1SharedMessageReal m : snapshot) {
+                arr.put(m.toJson());
+            }
+            File target = roomMessageFile(profileId, roomId);
+            File tmp = new File(offlineMsgDir, target.getName() + ".tmp");
+            Files.write(tmp.toPath(), arr.toString().getBytes(StandardCharsets.UTF_8));
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public synchronized List<V1SharedMessageReal> getCachedRoomMessages(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
+        String key = cacheKey(profileId, roomId);
+        List<V1SharedMessageReal> inMem = memoryMessages.get(key);
+        if (inMem != null) {
+            return inMem;
+        }
         File f = roomMessageFile(profileId, roomId);
-        if (f.exists()) {
-            f.delete();
+        if (!f.exists()) {
+            memoryMessages.put(key, List.of());
+            return List.of();
         }
-    });
-}
+        try {
+            String raw = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            JSONArray arr = new JSONArray(raw);
+            List<V1SharedMessageReal> out = new ArrayList<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                out.add(V1SharedMessageReal.fromJson(arr.getJSONObject(i)));
+            }
+            List<V1SharedMessageReal> immutable = List.copyOf(out);
+            memoryMessages.put(key, immutable);
+            return immutable;
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    public synchronized Map<UserId, String> updateMessageReacts(
+            @NonNull ProfileId profileId,
+            @NonNull V1SharedMessageReference ref,
+            @NonNull V1SharedReacts reacts
+    ) {
+        RoomId roomId = ref.roomId();
+        List<V1SharedMessageReal> current = getCachedRoomMessages(profileId, roomId);
+        if (current.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        long targetIdx = ref.idx();
+        boolean changed = false;
+        Map<UserId, String> positiveAdditions = new LinkedHashMap<>();
+        List<V1SharedMessageReal> updated = new ArrayList<>(current.size());
+        for (V1SharedMessageReal m : current) {
+            if (m.ref().idx() == targetIdx) {
+                Map<UserId, String> prevEntries = (m.reacts() != null && m.reacts().entries() != null)
+                        ? m.reacts().entries()
+                        : Collections.emptyMap();
+                Map<UserId, String> nextEntries = (reacts.entries() != null)
+                        ? reacts.entries()
+                        : Collections.emptyMap();
+                for (Map.Entry<UserId, String> entry : nextEntries.entrySet()) {
+                    String emoji = entry.getValue();
+                    if (emoji != null && !emoji.isEmpty() && !emoji.equals(prevEntries.get(entry.getKey()))) {
+                        positiveAdditions.put(entry.getKey(), emoji);
+                    }
+                }
+                updated.add(new V1SharedMessageReal(
+                        m.ref(),
+                        m.text(),
+                        m.url(),
+                        m.userId(),
+                        m.tags(),
+                        m.attachment(),
+                        m.reply(),
+                        reacts,
+                        m.type(),
+                        m.userName(),
+                        m.img(),
+                        m.createdAt(),
+                        m.editedAt()
+                ));
+                changed = true;
+            } else {
+                updated.add(m);
+            }
+        }
+
+        if (!changed) {
+            return Collections.emptyMap();
+        }
+        String key = cacheKey(profileId, roomId);
+        List<V1SharedMessageReal> snapshot = List.copyOf(updated);
+        memoryMessages.put(key, snapshot);
+        scheduleDiskFlush(profileId, roomId, key, snapshot);
+
+        MAIN_HANDLER.post(() -> {
+            for (RoomMessageListener l : messageListeners) {
+                l.onRoomMessagesUpdated(profileId, roomId, snapshot, null);
+            }
+        });
+        return positiveAdditions;
+    }
+
+    public synchronized void deleteCachedMessages(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
+        String key = cacheKey(profileId, roomId);
+        memoryMessages.remove(key);
+        Runnable prev = pendingFlushes.remove(key);
+        if (prev != null) {
+            MAIN_HANDLER.removeCallbacks(prev);
+        }
+        diskIo.execute(() -> {
+            File f = roomMessageFile(profileId, roomId);
+            if (f.exists()) {
+                f.delete();
+            }
+        });
+    }
 
     private File roomMessageFile(@NonNull ProfileId profileId, @NonNull RoomId roomId) {
         return new File(offlineMsgDir, profileId + "_" + roomId + ".json");
@@ -484,12 +673,14 @@ public synchronized void deleteCachedMessages(@NonNull ProfileId profileId, @Non
                     return o;
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
         return null;
     }
 
-    public static String resolveServerUrl(@NonNull Profile profile, @NonNull String rawPath) {
-        if (rawPath.isEmpty()) {
+    @Nullable
+    public static String resolveServerUrl(@NonNull Profile profile, @Nullable String rawPath) {
+        if (rawPath == null || rawPath.isEmpty()) {
             return null;
         }
         if (rawPath.startsWith("http://") || rawPath.startsWith("https://")) {

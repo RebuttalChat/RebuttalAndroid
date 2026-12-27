@@ -1,33 +1,27 @@
 package uk.co.rebuttalchat.rebuttal.voice;
 
-
 import android.Manifest;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
+import android.content.res.Resources;
 import android.graphics.PixelFormat;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.Log;
-import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.MotionEvent;
+import android.view.LayoutInflater;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.annotation.DrawableRes;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 
 import com.bumptech.glide.Glide;
@@ -54,22 +48,14 @@ import uk.co.rebuttalchat.rebuttal.ui.AppViewportState;
 import uk.co.rebuttalchat.rebuttal.ui.SurfaceKind;
 import uk.co.rebuttalchat.rebuttal.ui.ViewportListener;
 
-
 public class VoiceOverlayService extends Service implements VoiceStateListener, ViewportListener {
+    private static final String TAG = "VoiceOverlayService";
     private static final String VIEWPORT_SURFACE_KEY = "voice_overlay";
-
-
-    private static final int REMOTE_CARD_WIDTH_DP = 148;
-    private static final int SELF_CARD_WIDTH_DP = 120;
-    private static final int CARD_GAP_DP = 6;
-    private static final int CARD_HEIGHT_DP = 180;
-    private static final int CONTROLS_HEIGHT_DP = 40;
-    private static final int CONTROLS_TOP_MARGIN_DP = 6;
 
     private WindowManager windowManager;
     private WindowManager.LayoutParams layoutParams;
-    private LinearLayout rootContainer;
-    private SurfaceViewRenderer videoRenderer;
+    private View rootContainer;
+    private SurfaceViewRenderer remoteVideoRenderer;
     private ImageView avatarView;
     private TextView nameBadge;
 
@@ -82,12 +68,10 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
     private ImageButton btnOverlayCam;
     private ImageButton btnOverlaySwitchCam;
 
-
     private VoiceSessionManager voiceManager;
     private SessionRepository repo;
-    private boolean rendererInitialized = false;
-    @Nullable private VideoTrack attachedTrack;
-
+    private boolean remoteRendererInitialized = false;
+    @Nullable private VideoTrack attachedRemoteTrack;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -95,22 +79,24 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
     public void onCreate() {
         super.onCreate();
         if (!Settings.canDrawOverlays(this)) {
-            Log.e("Overlay", "Cannot start. not permitted");
+            Log.e(TAG, "Cannot start. not permitted");
             stopSelf();
             return;
         }
         voiceManager = VoiceSessionManager.getInstance(this);
         repo = SessionRepository.getInstance(this);
         if (!voiceManager.isInVoiceRoom()) {
-            Log.e("Overlay", "Started but not in a room");
+            Log.e(TAG, "Started but not in a room");
             stopSelf();
             return;
         }
-        Log.i("Overlay", "Started");
+
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-        int cardWidthPx = dp(REMOTE_CARD_WIDTH_DP);
-        int cardHeightPx = dp(CARD_HEIGHT_DP);
-        int totalHeightPx = cardHeightPx + dp(CONTROLS_TOP_MARGIN_DP + CONTROLS_HEIGHT_DP);
+        Resources res = getResources();
+        int cardWidthPx = res.getDimensionPixelSize(R.dimen.voice_overlay_remote_width);
+        int totalHeightPx = res.getDimensionPixelSize(R.dimen.voice_overlay_card_height)
+                + res.getDimensionPixelSize(R.dimen.voice_overlay_controls_margin_top)
+                + res.getDimensionPixelSize(R.dimen.voice_overlay_controls_height);
 
         layoutParams = new WindowManager.LayoutParams(
                 cardWidthPx,
@@ -121,11 +107,11 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
                 PixelFormat.TRANSLUCENT
         );
         layoutParams.gravity = Gravity.TOP | Gravity.START;
-        layoutParams.x = dp(16);
-        layoutParams.y = dp(120);
+        layoutParams.x = res.getDimensionPixelOffset(R.dimen.voice_overlay_initial_x);
+        layoutParams.y = res.getDimensionPixelOffset(R.dimen.voice_overlay_initial_y);
 
         ThemeManager.apply(this);
-        buildOverlayView(cardWidthPx, cardHeightPx);
+        inflateAndBindOverlay();
         windowManager.addView(rootContainer, layoutParams);
 
         voiceManager.addListener(this);
@@ -133,119 +119,23 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
         refreshContent();
     }
 
-    private FrameLayout createCardFrame() {
-        FrameLayout card = new FrameLayout(this);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xE61C1B1F);
-        bg.setCornerRadius(dp(16));
-        bg.setStroke(dp(1), 0x55FFFFFF);
-        card.setBackground(bg);
-        card.setClipToOutline(true);
-        card.setElevation(dp(8));
-        return card;
-    }
+    private void inflateAndBindOverlay() {
+        rootContainer = LayoutInflater.from(this).inflate(R.layout.overlay_voice_pip, null);
 
-    private TextView createOverlayBadge(String initialText) {
-        TextView badge = new TextView(this);
-        badge.setText(initialText);
-        badge.setTextColor(Color.WHITE);
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        badge.setSingleLine(true);
-        badge.setGravity(Gravity.CENTER);
-        badge.setBackgroundColor(0x88000000);
-        badge.setPadding(dp(8), dp(4), dp(8), dp(4));
-        return badge;
-    }
+        remoteVideoRenderer = rootContainer.findViewById(R.id.overlay_remote_video);
+        remoteVideoRenderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL);
+        remoteVideoRenderer.setZOrderMediaOverlay(true);
 
-    private ImageButton createOverlayActionButton(
-            @DrawableRes int iconRes,
-            @StringRes int descRes,
-            int fillColor
-    ) {
-        ImageButton btn = new ImageButton(this);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(fillColor);
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1), 0x44FFFFFF);
-        btn.setBackground(bg);
-        btn.setImageResource(iconRes);
-        btn.setColorFilter(Color.WHITE);
-        btn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        btn.setPadding(dp(8), dp(8), dp(8), dp(8));
-        btn.setContentDescription(getString(descRes));
-        return btn;
-    }
+        avatarView = rootContainer.findViewById(R.id.overlay_remote_avatar);
+        nameBadge = rootContainer.findViewById(R.id.overlay_name_badge);
 
-    private void buildOverlayView(int widthPx, int heightPx) {
-        rootContainer = new LinearLayout(this);
-        rootContainer.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout cardsRow = new LinearLayout(this);
-        cardsRow.setOrientation(LinearLayout.HORIZONTAL);
-
-        // Left pane: Remote active speaker webcam or avatar
-        FrameLayout remotePane = createCardFrame();
-        videoRenderer = new SurfaceViewRenderer(this);
-        videoRenderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL);
-        videoRenderer.setZOrderMediaOverlay(true);
-        videoRenderer.setVisibility(View.GONE);
-        remotePane.addView(videoRenderer, new FrameLayout.LayoutParams(widthPx, heightPx));
-
-        avatarView = new ImageView(this);
-        avatarView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        int avatarSize = dp(72);
-        FrameLayout.LayoutParams avatarLp = new FrameLayout.LayoutParams(avatarSize, avatarSize);
-        avatarLp.gravity = Gravity.CENTER;
-        avatarLp.bottomMargin = dp(12);
-        remotePane.addView(avatarView, avatarLp);
-
-        nameBadge = createOverlayBadge("In Voice");
-        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-        );
-        badgeLp.gravity = Gravity.BOTTOM;
-        remotePane.addView(nameBadge, badgeLp);
-        cardsRow.addView(remotePane, new LinearLayout.LayoutParams(widthPx, heightPx));
-
-        // Right pane: Local self webcam preview (visible only when local webcam is switched on)
-        int selfWidthPx = dp(SELF_CARD_WIDTH_DP);
-        selfPane = createCardFrame();
-        selfPane.setVisibility(View.GONE);
-
-        selfVideoRenderer = new SurfaceViewRenderer(this);
+        selfPane = rootContainer.findViewById(R.id.overlay_self_pane);
+        selfVideoRenderer = rootContainer.findViewById(R.id.overlay_self_video);
         selfVideoRenderer.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL);
         selfVideoRenderer.setZOrderMediaOverlay(true);
         selfVideoRenderer.setMirror(true);
-        selfPane.addView(selfVideoRenderer, new FrameLayout.LayoutParams(selfWidthPx, heightPx));
 
-        TextView selfBadge = createOverlayBadge("You");
-        FrameLayout.LayoutParams selfBadgeLp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-        );
-        selfBadgeLp.gravity = Gravity.BOTTOM;
-        selfPane.addView(selfBadge, selfBadgeLp);
-
-        LinearLayout.LayoutParams selfLp =
-                new LinearLayout.LayoutParams(selfWidthPx, heightPx);
-        selfLp.leftMargin = dp(CARD_GAP_DP);
-        cardsRow.addView(selfPane, selfLp);
-
-        rootContainer.addView(cardsRow, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                heightPx
-        ));
-
-        // Bottom control bar: Mic, Cam, Switch Cam, Leave
-        LinearLayout controlsBar = new LinearLayout(this);
-        controlsBar.setOrientation(LinearLayout.HORIZONTAL);
-        controlsBar.setGravity(Gravity.CENTER_VERTICAL);
-
-        int btnHeightPx = dp(CONTROLS_HEIGHT_DP);
-        int btnGapPx = dp(4);
-
-        btnOverlayMic = createOverlayActionButton(R.drawable.ic_mic_on, R.string.mute, 0xE62B2930);
+        btnOverlayMic = rootContainer.findViewById(R.id.btn_overlay_mic);
         btnOverlayMic.setOnClickListener(v -> {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED) {
@@ -254,11 +144,8 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
             }
             voiceManager.toggleMic();
         });
-        LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(0, btnHeightPx, 1f);
-        micLp.rightMargin = btnGapPx;
-        controlsBar.addView(btnOverlayMic, micLp);
 
-        btnOverlayCam = createOverlayActionButton(R.drawable.ic_cam_off, R.string.cam_off, 0xE62B2930);
+        btnOverlayCam = rootContainer.findViewById(R.id.btn_overlay_cam);
         btnOverlayCam.setOnClickListener(v -> {
             if (!voiceManager.isLocalWebcamEnabled()
                     && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
@@ -268,88 +155,22 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
             }
             voiceManager.toggleWebcam();
         });
-        LinearLayout.LayoutParams camLp = new LinearLayout.LayoutParams(0, btnHeightPx, 1f);
-        camLp.rightMargin = btnGapPx;
-        controlsBar.addView(btnOverlayCam, camLp);
 
-        btnOverlaySwitchCam = createOverlayActionButton(R.drawable.ic_switch_camera, R.string.switch_camera, 0xE62B2930);
-        btnOverlaySwitchCam.setVisibility(View.GONE);
+        btnOverlaySwitchCam = rootContainer.findViewById(R.id.btn_overlay_switch_cam);
         btnOverlaySwitchCam.setOnClickListener(v -> voiceManager.switchCamera());
-        LinearLayout.LayoutParams switchLp = new LinearLayout.LayoutParams(0, btnHeightPx, 1f);
-        switchLp.rightMargin = btnGapPx;
-        controlsBar.addView(btnOverlaySwitchCam, switchLp);
 
-        ImageButton btnOverlayLeave = createOverlayActionButton(R.drawable.ic_leave_call, R.string.leave, 0xE68C1D18);
+        ImageButton btnOverlayLeave = rootContainer.findViewById(R.id.btn_overlay_leave);
         btnOverlayLeave.setOnClickListener(v -> {
             ProfileId activePid = voiceManager.getActiveProfileId();
-            if (activePid!=null) {
+            if (activePid != null) {
                 repo.dispatch(new SessionAction.LeaveRoom(activePid));
             }
         });
-        LinearLayout.LayoutParams leaveLp = new LinearLayout.LayoutParams(0, btnHeightPx, 1f);
-        controlsBar.addView(btnOverlayLeave, leaveLp);
 
-        LinearLayout.LayoutParams controlsLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                btnHeightPx
-        );
-        controlsLp.topMargin = dp(CONTROLS_TOP_MARGIN_DP);
-        rootContainer.addView(controlsBar, controlsLp);
-
-        attachDragAndLongPress(cardsRow);
-    }
-
-    private void attachDragAndLongPress(View target) {
-        final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
-        final long longPressMs = ViewConfiguration.getLongPressTimeout();
-
-        target.setOnTouchListener(new View.OnTouchListener() {
-            int initialX;
-            int initialY;
-            float initialTouchX;
-            float initialTouchY;
-            boolean moved;
-            final Runnable longPressTask = () -> {
-                if (!moved) {
-                    returnToVoiceRoom();
-                }
-            };
-
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN -> {
-                        initialX = layoutParams.x;
-                        initialY = layoutParams.y;
-                        initialTouchX = event.getRawX();
-                        initialTouchY = event.getRawY();
-                        moved = false;
-                        handler.removeCallbacks(longPressTask);
-                        handler.postDelayed(longPressTask, longPressMs);
-                        return true;
-                    }
-                    case MotionEvent.ACTION_MOVE -> {
-                        int dx = Math.round(event.getRawX() - initialTouchX);
-                        int dy = Math.round(event.getRawY() - initialTouchY);
-                        if (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop) {
-                            moved = true;
-                            handler.removeCallbacks(longPressTask);
-                        }
-                        layoutParams.x = initialX + dx;
-                        layoutParams.y = initialY + dy;
-                        if (windowManager != null && rootContainer != null) {
-                            windowManager.updateViewLayout(rootContainer, layoutParams);
-                        }
-                        return true;
-                    }
-                    case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        handler.removeCallbacks(longPressTask);
-                        return true;
-                    }
-                }
-                return false;
-            }
-        });
+        View cardsRow = rootContainer.findViewById(R.id.overlay_cards_row);
+        cardsRow.setOnTouchListener(new OverlayDragTouchListener(
+                this, windowManager, layoutParams, rootContainer, handler, this::returnToVoiceRoom
+        ));
     }
 
     private void returnToVoiceRoom() {
@@ -381,7 +202,6 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
         });
     }
 
-
     private void updateOverlayControls() {
         if (btnOverlayMic == null || btnOverlayCam == null || btnOverlaySwitchCam == null) {
             return;
@@ -411,24 +231,21 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
         VideoTrack localTrack = voiceManager.isLocalWebcamEnabled() ? voiceManager.getLocalVideoTrack() : null;
         boolean showSelf = localTrack != null;
 
+        Resources res = getResources();
+        int remoteW = res.getDimensionPixelSize(R.dimen.voice_overlay_remote_width);
         int targetWindowWidth = showSelf
-                ? dp(REMOTE_CARD_WIDTH_DP + CARD_GAP_DP + SELF_CARD_WIDTH_DP)
-                : dp(REMOTE_CARD_WIDTH_DP);
+                ? remoteW + res.getDimensionPixelSize(R.dimen.voice_overlay_card_gap)
+                + res.getDimensionPixelSize(R.dimen.voice_overlay_self_width)
+                : remoteW;
         if (layoutParams.width != targetWindowWidth) {
             layoutParams.width = targetWindowWidth;
             try {
                 windowManager.updateViewLayout(rootContainer, layoutParams);
-            } catch (Exception ignored) {}
-        }
-
-        if (showSelf) {
-            if (!selfRendererInitialized && selfVideoRenderer != null) {
-                EglBase.Context eglCtx = voiceManager.getSharedEglContext();
-                if (eglCtx != null) {
-                    selfVideoRenderer.init(eglCtx, null);
-                    selfRendererInitialized = true;
-                }
+            } catch (Exception ignored) {
             }
+        }
+        if (showSelf) {
+            selfRendererInitialized = ensureRendererInitialized(selfVideoRenderer, selfRendererInitialized);
             if (selfVideoRenderer != null) {
                 boolean flipMirror = new ClientPreferences(this).isFlipCamera();
                 selfVideoRenderer.setMirror(voiceManager.isUsingFrontCamera() ^ flipMirror);
@@ -436,28 +253,13 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
             selfPane.setVisibility(View.VISIBLE);
             if (attachedSelfTrack != localTrack && selfRendererInitialized) {
                 detachSelfVideoTrack();
-                try {
-                    localTrack.addSink(selfVideoRenderer);
-                    attachedSelfTrack = localTrack;
-                } catch (IllegalStateException ignored) {
-                    attachedSelfTrack = null;
-                }
+                attachedSelfTrack = attachTrack(localTrack, selfVideoRenderer);
             }
         } else {
             detachSelfVideoTrack();
             selfPane.setVisibility(View.GONE);
         }
     }
-
-    private void detachSelfVideoTrack() {
-        if (attachedSelfTrack != null && selfVideoRenderer != null) {
-            try {
-                attachedSelfTrack.removeSink(selfVideoRenderer);
-            } catch (Exception ignored) {}
-            attachedSelfTrack = null;
-        }
-    }
-
     private void refreshContent() {
         if (rootContainer == null) {
             return;
@@ -468,69 +270,44 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
             AppViewportState.getInstance().clearSurface(VIEWPORT_SURFACE_KEY);
             return;
         }
-
-        boolean lookingAtThisVoiceRoomInApp =
-                AppViewportState.getInstance().isVoiceRoomDisplayedInActivity(profileId, roomId);
-        if (lookingAtThisVoiceRoomInApp) {
+        if (AppViewportState.getInstance().isRoomDisplayedInActivity(profileId, roomId)) {
             AppViewportState.getInstance().clearSurface(VIEWPORT_SURFACE_KEY);
-            detachVideoTrack();
+            detachRemoteVideoTrack();
             detachSelfVideoTrack();
-            if (rootContainer.getVisibility() != View.GONE) {
-                rootContainer.setVisibility(View.GONE);
-            }
+            rootContainer.setVisibility(View.GONE);
             return;
         }
-
         AppViewportState.getInstance().setSurfaceRoom(
-                VIEWPORT_SURFACE_KEY,
-                SurfaceKind.OVERLAY,
-                profileId,
-                roomId
+                VIEWPORT_SURFACE_KEY, SurfaceKind.OVERLAY, profileId, roomId
         );
-        if (rootContainer.getVisibility() != View.VISIBLE) {
-            rootContainer.setVisibility(View.VISIBLE);
-        }
-
+        rootContainer.setVisibility(View.VISIBLE);
         updateSelfCameraPane();
-
-
         Profile profile = repo.findProfile(profileId);
         SessionState state = repo.getSessionState(profileId);
         PeerId targetPeerId = voiceManager.resolveOverlayTargetPeerId();
-
         if (targetPeerId == null) {
-            detachVideoTrack();
-            videoRenderer.setVisibility(View.GONE);
+            detachRemoteVideoTrack();
+            remoteVideoRenderer.setVisibility(View.GONE);
             avatarView.setVisibility(View.VISIBLE);
             avatarView.setImageResource(R.drawable.ic_launcher_foreground);
             nameBadge.setText(R.string.in_voice);
             return;
         }
-
         V1SharedUser user = state.findUserByPeer(targetPeerId);
-        String displayName = user != null ? user.name() : "Peer";
-        nameBadge.setText(displayName);
-
+        nameBadge.setText(user != null ? user.name() : getString(R.string.peer));
         PeerMediaState pms = voiceManager.getPeerMediaState(targetPeerId);
         VideoTrack track = (pms != null && pms.webcam) ? pms.mainVideoTrack : null;
-
         if (track != null) {
-            ensureRendererInitialized();
+            remoteRendererInitialized = ensureRendererInitialized(remoteVideoRenderer, remoteRendererInitialized);
             avatarView.setVisibility(View.GONE);
-            videoRenderer.setVisibility(View.VISIBLE);
-            if (attachedTrack != track) {
-                detachVideoTrack();
-                try {
-                    track.addSink(videoRenderer);
-                    attachedTrack = track;
-                } catch (IllegalStateException ignored) {
-                    attachedTrack = null;
-                }
+            remoteVideoRenderer.setVisibility(View.VISIBLE);
+            if (attachedRemoteTrack != track && remoteRendererInitialized) {
+                detachRemoteVideoTrack();
+                attachedRemoteTrack = attachTrack(track, remoteVideoRenderer);
             }
-
         } else {
-            detachVideoTrack();
-            videoRenderer.setVisibility(View.GONE);
+            detachRemoteVideoTrack();
+            remoteVideoRenderer.setVisibility(View.GONE);
             avatarView.setVisibility(View.VISIBLE);
             String avatarUrl = (user != null && user.avatar() != null)
                     ? ProfileCache.resolveServerUrl(profile, user.avatar())
@@ -546,23 +323,42 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
             }
         }
     }
-
-    private void ensureRendererInitialized() {
-        if (rendererInitialized || videoRenderer == null) {
-            return;
+    private boolean ensureRendererInitialized(@Nullable SurfaceViewRenderer renderer, boolean alreadyInitialized) {
+        if (alreadyInitialized || renderer == null) {
+            return alreadyInitialized;
         }
         EglBase.Context eglContext = voiceManager.getSharedEglContext();
         if (eglContext != null) {
-            videoRenderer.init(eglContext, null);
-            rendererInitialized = true;
+            renderer.init(eglContext, null);
+            return true;
+        }
+        return false;
+    }
+    @Nullable
+    private static VideoTrack attachTrack(@NonNull VideoTrack track, @NonNull SurfaceViewRenderer renderer) {
+        try {
+            track.addSink(renderer);
+            return track;
+        } catch (IllegalStateException ignored) {
+            return null;
         }
     }
-    private void detachVideoTrack() {
-        if (attachedTrack != null && videoRenderer != null) {
+    private void detachRemoteVideoTrack() {
+        if (attachedRemoteTrack != null && remoteVideoRenderer != null) {
             try {
-                attachedTrack.removeSink(videoRenderer);
-            } catch (Exception ignored) {}
-            attachedTrack = null;
+                attachedRemoteTrack.removeSink(remoteVideoRenderer);
+            } catch (Exception ignored) {
+            }
+            attachedRemoteTrack = null;
+        }
+    }
+    private void detachSelfVideoTrack() {
+        if (attachedSelfTrack != null && selfVideoRenderer != null) {
+            try {
+                attachedSelfTrack.removeSink(selfVideoRenderer);
+            } catch (Exception ignored) {
+            }
+            attachedSelfTrack = null;
         }
     }
     @Override
@@ -573,25 +369,27 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
         if (voiceManager != null) {
             voiceManager.removeListener(this);
         }
-        detachVideoTrack();
+        detachRemoteVideoTrack();
         detachSelfVideoTrack();
-        if (rendererInitialized && videoRenderer != null) {
+        if (remoteRendererInitialized && remoteVideoRenderer != null) {
             try {
-                videoRenderer.release();
-            } catch (Exception ignored) {}
-            rendererInitialized = false;
+                remoteVideoRenderer.release();
+            } catch (Exception ignored) {
+            }
+            remoteRendererInitialized = false;
         }
         if (selfRendererInitialized && selfVideoRenderer != null) {
             try {
                 selfVideoRenderer.release();
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
             selfRendererInitialized = false;
         }
-
         if (windowManager != null && rootContainer != null) {
             try {
                 windowManager.removeView(rootContainer);
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
             rootContainer = null;
         }
         super.onDestroy();
@@ -601,8 +399,4 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
     public IBinder onBind(Intent intent) {
         return null;
     }
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
 }

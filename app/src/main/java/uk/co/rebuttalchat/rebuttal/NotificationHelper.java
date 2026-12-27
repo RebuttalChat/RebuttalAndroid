@@ -48,6 +48,8 @@ import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 public final class NotificationHelper {
     public static final String CHANNEL_SERVICE = "rebuttal_connection_service";
     public static final String CHANNEL_ACTIVE_CALL = "rebuttal_active_call_v2";
+    public static final String ACTION_MARK_SEEN = "uk.co.rebuttalchat.ACTION_MARK_SEEN";
+    public static final String EXTRA_SEEN_IDX = "extra_seen_idx";
     public static final int SERVICE_NOTIF_ID = 1001;
     public static final int ACTIVE_CALL_NOTIF_ID = 1002;
 
@@ -153,6 +155,10 @@ public final class NotificationHelper {
         return "rebuttal_room_pings_" + profile.profileId + "_" + roomId;
     }
 
+    public static String roomReactsChannelId(@NonNull Profile profile, @NonNull RoomId roomId) {
+        return "rebuttal_room_reacts_" + profile.profileId + "_" + roomId;
+    }
+
     public static String voiceRoomChannelId(@NonNull Profile profile, @NonNull RoomId roomId) {
         return "rebuttal_voice_started_" + profile.profileId + "_" + roomId;
     }
@@ -163,6 +169,10 @@ public final class NotificationHelper {
 
     public static int roomPingsNotifId(@NonNull Profile profile, @NonNull RoomId roomId) {
         return (profile.profileId + ":" + roomId + ":pings").hashCode();
+    }
+
+    public static int roomReactsNotifId(@NonNull Profile profile, @NonNull RoomId roomId) {
+        return (profile.profileId + ":" + roomId + ":reacts").hashCode();
     }
 
     private static String ensureServerChannelGroup(NotificationManager nm, @NonNull Profile profile) {
@@ -188,6 +198,26 @@ public final class NotificationHelper {
         );
         channel.setGroup(groupId);
         channel.setDescription("Latest message and chat bubble for " + roomName);
+        nm.createNotificationChannel(channel);
+        return channelId;
+    }
+
+    public static String ensureRoomReactsChannel(
+            Context context, @NonNull Profile profile, @NonNull RoomId roomId, @NonNull String roomName) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
+        String channelId = roomReactsChannelId(profile, roomId);
+        if (nm == null) {
+            return channelId;
+        }
+
+        String groupId = ensureServerChannelGroup(nm, profile);
+        NotificationChannel channel = new NotificationChannel(
+                channelId,
+                roomName + " - Reactions",
+                NotificationManager.IMPORTANCE_DEFAULT
+        );
+        channel.setGroup(groupId);
+        channel.setDescription("Message reactions in " + roomName);
         nm.createNotificationChannel(channel);
         return channelId;
     }
@@ -347,7 +377,9 @@ public final class NotificationHelper {
         if (latestAvatar != null) {
             builder.setLargeIcon(latestAvatar);
         }
-
+        if (latest.idx() >= 0) {
+            builder.addAction(buildMarkSeenAction(ctx, profile, roomId, latest.idx()));
+        }
         if (new ClientPreferences(ctx).isChatBubblesEnabled()) {
             Intent bubbleIntent = new Intent(ctx, BubbleChatActivity.class);
             bubbleIntent.setAction("uk.co.rebuttalchat.BUBBLE_" + profile.profileId + "_" + roomId);
@@ -407,6 +439,35 @@ public final class NotificationHelper {
         safeNotify(ctx, notifId, builder.build());
     }
 
+    public static void notifyRoomReact(
+            Context ctx,
+            @NonNull Profile profile,
+            @NonNull RoomId roomId,
+            @NonNull String roomName,
+            @NonNull UserId reactorId,
+            @NonNull String reactorName,
+            @NonNull String emoji,
+            long messageIdx
+    ) {
+        String channelId = ensureRoomReactsChannel(ctx, profile, roomId, roomName);
+        int notifId = roomReactsNotifId(profile, roomId);
+        PendingIntent pi = buildOpenRoomPendingIntent(ctx, profile, roomId, messageIdx);
+
+        Bitmap avatar = loadAvatarBitmap(ctx, profile, reactorId, null);
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
+                .setSmallIcon(R.drawable.ic_notification_generic)
+                .setContentTitle(roomName)
+                .setContentText(reactorName + " reacted " + emoji)
+                .setAutoCancel(true)
+                .setContentIntent(pi);
+
+        if (avatar != null) {
+            builder.setLargeIcon(avatar);
+        }
+
+        safeNotify(ctx, notifId, builder.build());
+    }
+
     public static void clearRoomNotification(Context ctx, Profile profile, RoomId roomId) {
         if (profile == null || roomId == null) {
             return;
@@ -459,7 +520,7 @@ public final class NotificationHelper {
         try {
             NotificationManagerCompat.from(ctx).notify(notifId, notification);
         } catch (Exception e) {
-            android.util.Log.e("Notify", "failed", e);
+            Log.e("Notify", "failed", e);
         }
     }
 
@@ -495,11 +556,17 @@ public final class NotificationHelper {
         if (nm != null) {
             nm.deleteNotificationChannel(roomLatestChannelId(profile, roomId));
             nm.deleteNotificationChannel(roomPingsChannelId(profile, roomId));
+            nm.deleteNotificationChannel(roomReactsChannelId(profile, roomId));
             nm.deleteNotificationChannel(voiceRoomChannelId(profile, roomId));
         }
     }
 
     private static PendingIntent buildOpenRoomPendingIntent(Context ctx, Profile profile, RoomId roomId) {
+        return buildOpenRoomPendingIntent(ctx, profile, roomId, -1);
+    }
+
+    private static PendingIntent buildOpenRoomPendingIntent(
+            Context ctx, Profile profile, RoomId roomId, long messageIdx) {
         Intent intent = new Intent(ctx, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         if (profile != null) {
@@ -508,7 +575,10 @@ public final class NotificationHelper {
         if (roomId != null) {
             intent.putExtra(MainActivity.EXTRA_ROOM_ID, roomId.value());
         }
-        int reqCode = ((profile != null ? profile.profileId : "") + "_" + (roomId != null ? roomId : "home")).hashCode();
+        if (messageIdx >= 0) {
+            intent.putExtra(MainActivity.EXTRA_MESSAGE_IDX, messageIdx);
+        }
+        int reqCode = ((profile != null ? profile.profileId : "") + "_" + (roomId != null ? roomId : "home") + (messageIdx >= 0 ? "_msg" : "")).hashCode();
         return PendingIntent.getActivity(
                 ctx,
                 reqCode,
@@ -516,6 +586,7 @@ public final class NotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
     }
+
     private static Bitmap loadAvatarBitmap(
             Context ctx, @NonNull Profile profile, @Nullable UserId userId, @Nullable String avatarUrlOverride) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -599,4 +670,21 @@ public final class NotificationHelper {
             cachedIcon.delete();
         }
     }
+    private static NotificationCompat.Action buildMarkSeenAction(
+            @NonNull Context ctx, @NonNull Profile profile, @NonNull RoomId roomId, long highestIdx) {
+        Intent intent = new Intent(ctx, MarkSeenReceiver.class)
+                .setAction(ACTION_MARK_SEEN)
+                .putExtra(MainActivity.EXTRA_PROFILE_ID, profile.profileId.toString())
+                .putExtra(MainActivity.EXTRA_ROOM_ID, roomId.toString())
+                .putExtra(EXTRA_SEEN_IDX, highestIdx);
+        int reqCode = ("mark_seen_" + profile.profileId + "_" + roomId).hashCode();
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, reqCode, intent, flags);
+        return new NotificationCompat.Action.Builder(
+                R.drawable.ic_notification_generic,
+                ctx.getString(R.string.mark_as_seen),
+                pi
+        ).build();
+    }
+
 }

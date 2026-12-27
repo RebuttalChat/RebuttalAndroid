@@ -3,8 +3,10 @@ package uk.co.rebuttalchat.rebuttal.connect;
 import androidx.annotation.Nullable;
 import java.util.List;
 
+import uk.co.rebuttalchat.java.protocol.RoomId;
 import uk.co.rebuttalchat.java.protocol.UserId;
 import uk.co.rebuttalchat.java.protocol.V1SharedCustomWindow;
+import uk.co.rebuttalchat.java.protocol.V1SharedMessageReference;
 import uk.co.rebuttalchat.java.protocol.V1SharedUpload;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
 
@@ -25,5 +27,8 @@ public sealed interface SessionEvent {
     record UploadsReady(ProfileId profileId, UserId ownerId, List<V1SharedUpload> uploads) implements SessionEvent {}
     record CustomWindowOpened(ProfileId profileId, V1SharedCustomWindow window) implements SessionEvent {}
     record CustomWindowClosed(ProfileId profileId, String windowId) implements SessionEvent {}
-    record Notice(ProfileId profileId, String message) implements SessionEvent {}
+    record Notice(ProfileId profileId, String message, @Nullable String reqId) implements SessionEvent {}
+    record UploadReceipt(ProfileId profileId, String reqId, @Nullable V1SharedUpload upload) implements SessionEvent {}
+    record MessageReceipt(ProfileId profileId, String reqId, @Nullable V1SharedMessageReference ref) implements SessionEvent {}
+    record PrivateRoomReceipt(ProfileId profileId, String reqId, @Nullable RoomId roomId) implements SessionEvent {}
 }

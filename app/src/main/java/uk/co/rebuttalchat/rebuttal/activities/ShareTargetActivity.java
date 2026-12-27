@@ -2,25 +2,16 @@ package uk.co.rebuttalchat.rebuttal.activities;
 
 import android.content.ClipData;
 import android.content.Intent;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.LayoutInflater;
-import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ImageView;
-import android.widget.TextView;
 
-import androidx.activity.EdgeToEdge;
-import androidx.activity.SystemBarStyle;
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.IntentCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
 
@@ -41,28 +32,14 @@ import uk.co.rebuttalchat.rebuttal.connect.SessionEvent;
 import uk.co.rebuttalchat.rebuttal.connect.SessionEventListener;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.databinding.ActivityShareTargetBinding;
+import uk.co.rebuttalchat.rebuttal.ui.ShareTargetAdapter;
+import uk.co.rebuttalchat.rebuttal.ui.ShareTargetRow;
+
 
 public final class ShareTargetActivity extends BaseThemedActivity implements SessionEventListener {
 
     private ActivityShareTargetBinding binding;
-
-    static final class HeaderVH extends RecyclerView.ViewHolder {
-        final View divider;
-        final TextView title;
-        final TextView status;
-        final ImageView icon;
-
-        HeaderVH(View v) {
-            super(v);
-            divider = v.findViewById(R.id.divider_profile_top);
-            title = v.findViewById(R.id.tv_share_server_title);
-            status = v.findViewById(R.id.tv_share_server_status);
-            icon = v.findViewById(R.id.iv_share_server_icon);
-        }
-    }
-
     private ProfileStore profileStore;
-    private ProfileCache roomCache;
     private SessionRepository repo;
     private Uri sharedImageUri;
     private ShareTargetAdapter adapter;
@@ -78,7 +55,7 @@ public final class ShareTargetActivity extends BaseThemedActivity implements Ses
 
         repo = SessionRepository.getInstance(this);
         profileStore = repo.getProfileStore();
-        roomCache = repo.getRoomCache();
+        ProfileCache roomCache = repo.getRoomCache();
 
         Intent intent = getIntent();
         if (intent != null && Intent.ACTION_SEND.equals(intent.getAction())) {
@@ -93,7 +70,7 @@ public final class ShareTargetActivity extends BaseThemedActivity implements Ses
         binding.toolbarShare.setNavigationOnClickListener(v -> finish());
         Glide.with(binding.ivSharePreview).load(sharedImageUri).centerCrop().into(binding.ivSharePreview);
 
-        adapter = new ShareTargetAdapter();
+        adapter = new ShareTargetAdapter(roomCache, this::launchMainWithShare);
         binding.rvShareTargets.setLayoutManager(new LinearLayoutManager(this));
         binding.rvShareTargets.setAdapter(adapter);
 
@@ -110,7 +87,6 @@ public final class ShareTargetActivity extends BaseThemedActivity implements Ses
         }
 
         rebuildList();
-
     }
 
     private void applyInsets() {
@@ -139,7 +115,7 @@ public final class ShareTargetActivity extends BaseThemedActivity implements Ses
     }
 
     @Override
-    public void onSessionEvent(SessionEvent event) {
+    public void onSessionEvent(@NonNull SessionEvent event) {
         if (event instanceof SessionEvent.StateUpdated updated) {
             ProfileId pid = updated.profileId();
             if (!updated.state().rooms.isEmpty()) {
@@ -149,8 +125,7 @@ public final class ShareTargetActivity extends BaseThemedActivity implements Ses
         }
     }
 
-
-    private static List<CachedRoom> filterCachedTextRooms(List<CachedRoom> all) {
+    private static List<CachedRoom> filterCachedTextRooms(@NonNull List<CachedRoom> all) {
         List<CachedRoom> textRooms = new ArrayList<>();
         for (CachedRoom r : all) {
             if (r.type() == V1SharedRoomType.TEXT) {
@@ -160,20 +135,18 @@ public final class ShareTargetActivity extends BaseThemedActivity implements Ses
         return textRooms;
     }
 
-    private static List<CachedRoom> filterLiveTextRooms(List<V1SharedRoom> all) {
+    private static List<CachedRoom> filterLiveTextRooms(@NonNull List<V1SharedRoom> all) {
         List<CachedRoom> textRooms = new ArrayList<>();
-        for (int i = 0; i < all.size(); i++) {
-            V1SharedRoom r = all.get(i);
+        for (V1SharedRoom r : all) {
             if (r.type() == V1SharedRoomType.TEXT) {
-                int pos = r.position() != null ? r.position() : i;
-                textRooms.add(new CachedRoom(r.id(), r.name(), r.type(), pos));
+                textRooms.add(new CachedRoom(r.id(), r.name(), r.type(), r.position(), r.owner(), r.members()));
             }
         }
         return textRooms;
     }
 
     private void rebuildList() {
-        List<Row> rows = new ArrayList<>();
+        List<ShareTargetRow> rows = new ArrayList<>();
         for (Profile p : profileStore.listAll()) {
             List<CachedRoom> rooms = roomsByProfileId.get(p.profileId);
             if (p.authState != Profile.AuthState.AUTHENTICATED && rooms == null) {
@@ -183,13 +156,13 @@ public final class ShareTargetActivity extends BaseThemedActivity implements Ses
             String title = (p.serverName != null ? p.serverName : p.authority) + namePostfix;
             boolean isLoading = rooms == null;
 
-            rows.add(new Row.ProfileHeader(p, title, isLoading));
+            rows.add(new ShareTargetRow.ProfileHeader(p, title, isLoading));
             if (rooms != null) {
                 if (rooms.isEmpty()) {
-                    rows.add(new Row.InfoNote(getString(R.string.no_text_rooms_available)));
+                    rows.add(new ShareTargetRow.InfoNote(getString(R.string.no_text_rooms_available)));
                 } else {
                     for (CachedRoom r : rooms) {
-                        rows.add(new Row.RoomTarget(p, r));
+                        rows.add(new ShareTargetRow.RoomTarget(p, r));
                     }
                 }
             }
@@ -197,118 +170,17 @@ public final class ShareTargetActivity extends BaseThemedActivity implements Ses
         adapter.submit(rows);
     }
 
-    private void launchMainWithShare(Profile p, CachedRoom room) {
-        Intent mainIntent = new Intent(this, MainActivity.class);
+    private void launchMainWithShare(@NonNull Profile p, @NonNull CachedRoom room) {
+        Intent mainIntent = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .putExtra(MainActivity.EXTRA_PROFILE_ID, p.profileId.value())
+                .putExtra(MainActivity.EXTRA_ROOM_ID, room.id().value())
+                .putExtra(MainActivity.EXTRA_IMAGE_URI, sharedImageUri);
         mainIntent.setClipData(ClipData.newRawUri("", sharedImageUri));
-        mainIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
-                | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        mainIntent.putExtra(MainActivity.EXTRA_PROFILE_ID, p.profileId.value());
-        mainIntent.putExtra(MainActivity.EXTRA_ROOM_ID, room.id().value());
-        mainIntent.putExtra(MainActivity.EXTRA_IMAGE_URI, sharedImageUri);
         startActivity(mainIntent);
         finish();
-    }
-
-    private sealed interface Row permits Row.ProfileHeader, Row.RoomTarget, Row.InfoNote {
-        record ProfileHeader(Profile profile, String label, boolean loading) implements Row {}
-        record RoomTarget(Profile profile, CachedRoom room) implements Row {}
-        record InfoNote(String text) implements Row {}
-    }
-
-    private final class ShareTargetAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
-        private static final int TYPE_HEADER = 1;
-        private static final int TYPE_ROOM = 2;
-        private static final int TYPE_NOTE = 3;
-
-        private List<Row> items = List.of();
-
-        void submit(List<Row> rows) {
-            this.items = rows;
-            notifyDataSetChanged();
-        }
-
-        @Override
-        public int getItemViewType(int position) {
-            Row r = items.get(position);
-            if (r instanceof Row.ProfileHeader) {
-                return TYPE_HEADER;
-            }
-            if (r instanceof Row.RoomTarget) {
-                return TYPE_ROOM;
-            }
-            return TYPE_NOTE;
-        }
-
-        @NonNull
-        @Override
-        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            LayoutInflater inf = LayoutInflater.from(parent.getContext());
-            if (viewType == TYPE_HEADER) {
-                View v = inf.inflate(R.layout.item_share_profile_header, parent, false);
-                return new HeaderVH(v);
-            } else if (viewType == TYPE_ROOM) {
-                View v = inf.inflate(R.layout.item_room, parent, false);
-                RoomVH vh = new RoomVH(v);
-                vh.itemView.setOnClickListener(clicked -> {
-                    int pos = vh.getBindingAdapterPosition();
-                    if (pos != RecyclerView.NO_POSITION && items.get(pos) instanceof Row.RoomTarget rt) {
-                        launchMainWithShare(rt.profile(), rt.room());
-                    }
-                });
-                return vh;
-            } else {
-                View v = inf.inflate(android.R.layout.simple_list_item_1, parent, false);
-                return new SimpleVH(v);
-            }
-        }
-
-
-        @Override
-        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-            Row row = items.get(position);
-            if (row instanceof Row.ProfileHeader h && holder instanceof HeaderVH hvh) {
-                hvh.divider.setVisibility(position == 0 ? View.GONE : View.VISIBLE);
-                hvh.title.setText(h.label());
-                hvh.status.setText(R.string.connecting);
-                hvh.status.setVisibility(h.loading() ? View.VISIBLE : View.GONE);
-
-                Glide.with(hvh.icon)
-                        .load(roomCache.getServerIconUrl(h.profile()))
-                        .placeholder(R.drawable.ic_launcher_foreground)
-                        .fallback(R.drawable.ic_launcher_foreground)
-                        .error(R.drawable.ic_launcher_foreground)
-                        .fitCenter()
-                        .into(hvh.icon);
-            } else if (row instanceof Row.RoomTarget rt && holder instanceof RoomVH rvh) {
-                rvh.name.setText(rt.room().name());
-            } else if (row instanceof Row.InfoNote note && holder instanceof SimpleVH svh) {
-                svh.text.setText(note.text());
-            }
-        }
-
-
-        @Override
-        public int getItemCount() { return items.size(); }
-        static final class SimpleVH extends RecyclerView.ViewHolder {
-            final TextView text;
-            SimpleVH(View v) {
-                super(v);
-                text = v.findViewById(android.R.id.text1);
-                text.setAlpha(0.65f);
-            }
-        }
-        static final class RoomVH extends RecyclerView.ViewHolder {
-            final ImageView icon;
-            final TextView name;
-            RoomVH(View v) {
-                super(v);
-                icon = v.findViewById(R.id.iv_room_icon);
-                name = v.findViewById(R.id.tv_room_name);
-                icon.setImageResource(R.drawable.ic_room_text);
-            }
-        }
-
     }
 
     @Override

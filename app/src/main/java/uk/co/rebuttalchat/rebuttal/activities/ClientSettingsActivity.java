@@ -1,5 +1,7 @@
 package uk.co.rebuttalchat.rebuttal.activities;
 
+import static uk.co.rebuttalchat.rebuttal.settings.ThemeManager.getChatLayoutMode;
+
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -8,6 +10,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -16,13 +19,21 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import com.google.android.material.textfield.MaterialAutoCompleteTextView;
+
+import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
+
 import uk.co.rebuttalchat.rebuttal.NotificationHelper;
 import uk.co.rebuttalchat.rebuttal.R;
 import uk.co.rebuttalchat.rebuttal.RebuttalApp;
 import uk.co.rebuttalchat.rebuttal.connect.SessionRepository;
 import uk.co.rebuttalchat.rebuttal.databinding.ActivityClientSettingsBinding;
+import uk.co.rebuttalchat.rebuttal.settings.ChatLayoutMode;
 import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 import uk.co.rebuttalchat.rebuttal.settings.DarkPreference;
+import uk.co.rebuttalchat.rebuttal.settings.FontOverride;
+import uk.co.rebuttalchat.rebuttal.settings.MessageSwipeAction;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeFamily;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 import uk.co.rebuttalchat.rebuttal.voice.VoiceSessionManager;
@@ -80,10 +91,22 @@ public final class ClientSettingsActivity extends BaseThemedActivity {
         binding.rbThemeBubblegum.setChecked(currentFamily == ThemeFamily.BUBBLEGUM);
         binding.rbThemeAccounting.setChecked(currentFamily == ThemeFamily.ACCOUNTING);
         binding.rbThemeAspiring.setChecked(currentFamily == ThemeFamily.ASPIRING_WEB_DEV);
-
         binding.rowThemeBubblegum.setOnClickListener(v -> selectThemeFamily(ThemeFamily.BUBBLEGUM));
         binding.rowThemeAccounting.setOnClickListener(v -> selectThemeFamily(ThemeFamily.ACCOUNTING));
         binding.rowThemeAspiring.setOnClickListener(v -> selectThemeFamily(ThemeFamily.ASPIRING_WEB_DEV));
+
+        bindEnumDropdown(
+                binding.dropdownFontOverride,
+                FontOverride.values(),
+                clientPrefs.getFontOverride(),
+                f -> f.labelRes,
+                chosen -> {
+                    if (clientPrefs.getFontOverride() != chosen) {
+                        clientPrefs.setFontOverride(chosen);
+                        recreate();
+                    }
+                }
+        );
 
         binding.toggleNightMode.setSaveEnabled(false);
         DarkPreference nightPref = pref.getNightPreference();
@@ -110,10 +133,9 @@ public final class ClientSettingsActivity extends BaseThemedActivity {
 
         });
 
-
-        ThemeManager.ChatLayoutMode layoutMode = ThemeManager.getChatLayoutMode(this);
+        ChatLayoutMode layoutMode = getChatLayoutMode(this);
         binding.toggleChatLayout.check(
-                layoutMode == ThemeManager.ChatLayoutMode.CLASSIC_LEFT
+                layoutMode == ChatLayoutMode.CLASSIC_LEFT
                         ? R.id.btn_layout_classic
                         : R.id.btn_layout_bubbles
         );
@@ -121,11 +143,46 @@ public final class ClientSettingsActivity extends BaseThemedActivity {
             if (!isChecked) {
                 return;
             }
-            ThemeManager.ChatLayoutMode mode = checkedId == R.id.btn_layout_classic
-                    ? ThemeManager.ChatLayoutMode.CLASSIC_LEFT
-                    : ThemeManager.ChatLayoutMode.BUBBLES;
+            ChatLayoutMode mode = checkedId == R.id.btn_layout_classic
+                    ? ChatLayoutMode.CLASSIC_LEFT
+                    : ChatLayoutMode.BUBBLES;
             ThemeManager.saveChatLayoutMode(this, mode);
         });
+        bindEnumDropdown(
+                binding.dropdownSwipeMessageRight,
+                MessageSwipeAction.values(),
+                clientPrefs.getSwipeMessageRight(),
+                MessageSwipeAction::labelRes,
+                clientPrefs::setSwipeMessageRight
+        );
+        bindEnumDropdown(
+                binding.dropdownSwipeMessageLeft,
+                MessageSwipeAction.values(),
+                clientPrefs.getSwipeMessageLeft(),
+                MessageSwipeAction::labelRes,
+                clientPrefs::setSwipeMessageLeft
+        );
+    }
+
+    private <T extends Enum<T>> void bindEnumDropdown(
+            MaterialAutoCompleteTextView dropdown,
+            T[] values,
+            T current,
+            ToIntFunction<T> labelResExtractor,
+            Consumer<T> onSelected
+    ) {
+        String[] labels = new String[values.length];
+        for (int i = 0; i < values.length; i++) {
+            labels[i] = getString(labelResExtractor.applyAsInt(values[i]));
+        }
+        dropdown.setSimpleItems(labels);
+        dropdown.setText(getString(labelResExtractor.applyAsInt(current)), false);
+        dropdown.setOnItemClickListener((parent, view, position, id) -> {
+            if (position >= 0 && position < values.length) {
+                onSelected.accept(values[position]);
+            }
+        });
+
     }
 
     private void selectThemeFamily(ThemeFamily family) {

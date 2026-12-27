@@ -10,6 +10,7 @@ import uk.co.rebuttalchat.java.protocol.RoomId;
 import uk.co.rebuttalchat.java.protocol.UserId;
 import uk.co.rebuttalchat.java.protocol.V1SharedContextType;
 import uk.co.rebuttalchat.java.protocol.V1SharedGroupChange;
+import uk.co.rebuttalchat.java.protocol.V1SharedMessageReference;
 import uk.co.rebuttalchat.java.protocol.V1SharedMessageUpdate;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoomType;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
@@ -35,10 +36,11 @@ public sealed interface SessionAction {
             @NonNull ProfileId profileId,
             @NonNull RoomId roomId,
             @NonNull String text,
-            @Nullable String linkUrl,
+            @NonNull List<String> linkUrls,
             @NonNull List<UserId> mentionedUserIds,
-            @Nullable String attachmentFileName,
-            @Nullable String attachmentBase64
+            @NonNull List<String> attachments,
+            @NonNull List<V1SharedMessageReference> replies,
+            @NonNull String reqId
     ) implements SessionAction {
         @Override
         public boolean isQueueableOffline() {
@@ -50,17 +52,17 @@ public sealed interface SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record DeleteMessage(@NonNull ProfileId profileId, @NonNull RoomId roomId, int messageIdx) implements SessionAction {
+    record DeleteMessage(@NonNull ProfileId profileId, @NonNull RoomId roomId, long messageIdx) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record FetchMessageHistory(@NonNull ProfileId profileId, @NonNull RoomId roomId, @Nullable Integer segment) implements SessionAction {}
+    record FetchMessageHistory(@NonNull ProfileId profileId, @NonNull RoomId roomId, @Nullable Long segment) implements SessionAction {}
 
     record CreateRoom(@NonNull ProfileId profileId, @NonNull V1SharedRoomType type, @NonNull String name, int position) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
-    record RenameRoom(@NonNull ProfileId profileId, @NonNull RoomId roomId, @NonNull String newName) implements SessionAction {
+    record RenameRoom(@NonNull ProfileId profileId, @NonNull RoomId roomId, @NonNull String newName, int position) implements SessionAction {
         @Override public boolean isQueueableOffline() { return true; }
     }
 
@@ -142,13 +144,45 @@ public sealed interface SessionAction {
     record RevokeDevice(@NonNull ProfileId profileId, @NonNull ConnId connId) implements SessionAction {}
     record ChangePassword(@NonNull ProfileId profileId, @NonNull String oldPassword, @NonNull String newPassword, @Nullable String twoFactorCode) implements SessionAction {}
     record DeleteAccount(@NonNull ProfileId profileId, @NonNull String password, @Nullable String twoFactorCode) implements SessionAction {}
-
-    record UploadFile(@NonNull ProfileId profileId, @NonNull String fileName, String base64Data) implements SessionAction {
-        @Override
-        public boolean isQueueableOffline() {
-            return true;
+    record UploadFile(
+            ProfileId profileId,
+            String fileName,
+            String mimeType,
+            @Nullable String stagedPath,
+            String reqId
+    ) implements SessionAction {
+        public UploadFile(ProfileId profileId, String fileName, @Nullable String stagedPath, String reqId) {
+            this(profileId, fileName, "application/octet-stream", stagedPath, reqId);
         }
+
+        @Override
+        public boolean isQueueableOffline() { return true; }
     }
+    record ReactMessage(@NonNull ProfileId profileId, @NonNull V1SharedMessageReference ref, @NonNull String reaction) implements SessionAction {
+        @Override public boolean isQueueableOffline() { return true; }
+    }
+
+    record MarkSeen(@NonNull ProfileId profileId, @NonNull V1SharedMessageReference ref) implements SessionAction {
+        @Override public boolean isQueueableOffline() { return true; }
+    }
+
+    record SetPublicSeen(@NonNull ProfileId profileId, boolean publicSeen) implements SessionAction {
+        @Override public boolean isQueueableOffline() { return true; }
+    }
+
+    record CreatePrivateRoom(
+            @NonNull ProfileId profileId,
+            @NonNull V1SharedRoomType type,
+            @Nullable String name,
+            @NonNull List<UserId> members,
+            @NonNull String reqId
+    ) implements SessionAction {}
+
+    record InvitePrivateRoom(@NonNull ProfileId profileId, @NonNull RoomId roomId, @NonNull List<UserId> userIds) implements SessionAction {
+        @Override public boolean isQueueableOffline() { return true; }
+    }
+
+    record LeavePrivateRoom(@NonNull ProfileId profileId, @NonNull RoomId roomId, @NonNull UserId userId) implements SessionAction {}
 
     record ListUploads(@NonNull ProfileId profileId, @Nullable UserId targetUserId) implements SessionAction {}
     record DeleteUpload(@NonNull ProfileId profileId, @NonNull String path, @Nullable UserId targetUserId) implements SessionAction {

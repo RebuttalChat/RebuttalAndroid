@@ -6,6 +6,7 @@ import androidx.annotation.NonNull;
 
 import org.json.JSONObject;
 
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -288,7 +289,7 @@ public final class WebSocketClient {
     }
     public void shutdown() {
         close();
-        java.util.concurrent.ExecutorService exec = httpClient.dispatcher().executorService();
+        ExecutorService exec = httpClient.dispatcher().executorService();
         exec.execute(() -> {
             try {
                 httpClient.connectionPool().evictAll();

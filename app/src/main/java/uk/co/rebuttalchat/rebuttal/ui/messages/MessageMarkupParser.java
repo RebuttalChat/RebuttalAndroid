@@ -1,4 +1,4 @@
-package uk.co.rebuttalchat.rebuttal.ui;
+package uk.co.rebuttalchat.rebuttal.ui.messages;
 
 import android.graphics.Typeface;
 import android.text.SpannableStringBuilder;
@@ -18,7 +18,9 @@ public final class MessageMarkupParser {
     private MessageMarkupParser() {}
 
     public static CharSequence parse(String message) {
-        if (message == null || message.isEmpty()) return "";
+        if (message == null || message.isEmpty()) {
+            return "";
+        }
         SpannableStringBuilder out = new SpannableStringBuilder();
         process(out, message, List.of());
         return out;
@@ -28,7 +30,9 @@ public final class MessageMarkupParser {
         int len = section.length();
         for (int index = 0; index < len - 2; index++) {
             char current = section.charAt(index);
-            if (!isMarker(current)) continue;
+            if (!isMarker(current)) {
+                continue;
+            }
 
             if (current == '`'
                     && section.charAt(index + 1) == '`'
@@ -88,7 +92,9 @@ public final class MessageMarkupParser {
             List<Character> tags,
             boolean isCodeBlockOrInline
     ) {
-        if (text == null || text.isEmpty()) return;
+        if (text == null || text.isEmpty()) {
+            return;
+        }
         int start = out.length();
         out.append(text);
         int end = out.length();

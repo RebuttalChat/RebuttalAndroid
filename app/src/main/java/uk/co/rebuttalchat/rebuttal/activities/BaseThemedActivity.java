@@ -9,10 +9,11 @@ import androidx.activity.SystemBarStyle;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
+import uk.co.rebuttalchat.rebuttal.settings.AppliedTheme;
 import uk.co.rebuttalchat.rebuttal.settings.ThemeManager;
 
 public abstract class BaseThemedActivity extends AppCompatActivity {
-    private ThemeManager.AppliedTheme appliedTheme;
+    private AppliedTheme appliedTheme;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {

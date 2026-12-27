@@ -15,6 +15,6 @@ public interface RoomMessageListener {
             @NotNull ProfileId profileId,
             @NotNull RoomId roomId,
             @NotNull List<V1SharedMessageReal> allCachedMessages,
-            @Nullable Integer updatedSegment
+            @Nullable Long updatedSegment
     );
 }

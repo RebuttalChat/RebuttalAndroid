@@ -1,10 +1,14 @@
 package uk.co.rebuttalchat.rebuttal.ui;
 
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
+
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -12,23 +16,61 @@ import java.util.List;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoomType;
 import uk.co.rebuttalchat.rebuttal.R;
+import uk.co.rebuttalchat.rebuttal.connect.SessionState;
 import uk.co.rebuttalchat.rebuttal.databinding.ItemRoomBinding;
+
 
 public final class RoomListAdapter extends RecyclerView.Adapter<RoomListAdapter.VH> {
     public interface OnRoomClick { void onRoomSelected(V1SharedRoom room); }
     public interface OnRoomLongClick { void onRoomLongClicked(View anchor, V1SharedRoom room); }
-    private OnRoomLongClick longClickListener;
+    public interface OnStartDragListener { void onStartDrag(RecyclerView.ViewHolder viewHolder); }
 
-    private List<V1SharedRoom> items = Collections.emptyList();
+    private OnRoomLongClick longClickListener;
+    private OnStartDragListener startDragListener;
+    private boolean canReorder = false;
+    @Nullable
+    private SessionState sessionState;
+
+    private final List<V1SharedRoom> items = new ArrayList<>();
     private final OnRoomClick listener;
 
     public RoomListAdapter(OnRoomClick listener) {
         this.listener = listener;
     }
+    public void setSessionState(@Nullable SessionState state) {
+        this.sessionState = state;
+    }
 
     public void submitList(List<V1SharedRoom> rooms) {
-        this.items = rooms;
+        this.items.clear();
+        if (rooms != null) {
+            this.items.addAll(rooms);
+        }
         notifyDataSetChanged();
+    }
+
+    public void setCanReorder(boolean canReorder) {
+        if (this.canReorder != canReorder) {
+            this.canReorder = canReorder;
+            notifyDataSetChanged();
+        }
+    }
+
+    public void setOnStartDragListener(OnStartDragListener listener) {
+        this.startDragListener = listener;
+    }
+
+    public void moveItem(int fromPosition, int toPosition) {
+        if (fromPosition < 0 || fromPosition >= items.size()
+                || toPosition < 0 || toPosition >= items.size()) {
+            return;
+        }
+        Collections.swap(items, fromPosition, toPosition);
+        notifyItemMoved(fromPosition, toPosition);
+    }
+
+    public List<V1SharedRoom> currentItems() {
+        return List.copyOf(items);
     }
 
     @NonNull
@@ -43,7 +85,10 @@ public final class RoomListAdapter extends RecyclerView.Adapter<RoomListAdapter.
         boolean isVoice = room.type() == V1SharedRoomType.VOICE;
         holder.b.ivRoomIcon.setImageResource(
                 isVoice ? R.drawable.ic_room_voice : R.drawable.ic_room_text);
-        holder.b.tvRoomName.setText(room.name());
+        String displayName = sessionState != null
+                ? sessionState.resolveRoomName(room)
+                : (room.name() != null && !room.name().isEmpty() ? room.name() : "Direct Message");
+        holder.b.tvRoomName.setText(displayName);
         holder.itemView.setOnClickListener(v -> listener.onRoomSelected(room));
         holder.itemView.setOnLongClickListener(v -> {
             if (longClickListener != null) {
@@ -52,7 +97,6 @@ public final class RoomListAdapter extends RecyclerView.Adapter<RoomListAdapter.
             }
             return false;
         });
-
         int peerCount = room.peers() != null ? room.peers().size() : 0;
         if (isVoice && peerCount > 0) {
             holder.b.tvRoomPeerCount.setVisibility(View.VISIBLE);
@@ -61,6 +105,18 @@ public final class RoomListAdapter extends RecyclerView.Adapter<RoomListAdapter.
             holder.b.tvRoomPeerCount.setVisibility(View.GONE);
         }
 
+        if (canReorder) {
+            holder.b.ivRoomDragHandle.setVisibility(View.VISIBLE);
+            holder.b.ivRoomDragHandle.setOnTouchListener((v, event) -> {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN && startDragListener != null) {
+                    startDragListener.onStartDrag(holder);
+                }
+                return false;
+            });
+        } else {
+            holder.b.ivRoomDragHandle.setVisibility(View.GONE);
+            holder.b.ivRoomDragHandle.setOnTouchListener(null);
+        }
     }
 
     @Override

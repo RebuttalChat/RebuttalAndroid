@@ -8,6 +8,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.signature.ObjectKey;
 
 import java.util.List;
 
@@ -87,7 +88,7 @@ public class ProfileAdapter extends RecyclerView.Adapter<ProfileAdapter.VH> {
         String iconUrl = profileCache.getServerIconUrl(p);
         Glide.with(holder.itemView.getContext())
                 .load(iconUrl)
-                .signature(new com.bumptech.glide.signature.ObjectKey(themeSig))
+                .signature(new ObjectKey(themeSig))
                 .placeholder(R.drawable.ic_launcher_foreground)
                 .fallback(R.drawable.ic_launcher_foreground)
                 .fitCenter()

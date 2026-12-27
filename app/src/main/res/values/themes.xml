@@ -16,6 +16,8 @@
         <item name="android:fontFamily">cursive</item>
         <item name="fontFamily">cursive</item>
         <item name="iconCurrentColor">#3A1F36</item>
+        <item name="colorPrimaryContainer">#FFB6C1</item>
+        <item name="colorOnPrimaryContainer">#3A1F36</item>
     </style>
     <style name="Theme.Rebuttal.BubblegumDark" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:colorBackground">#16121E</item>
@@ -33,6 +35,8 @@
         <item name="android:fontFamily">cursive</item>
         <item name="fontFamily">cursive</item>
         <item name="iconCurrentColor">#F2E4F7</item>
+        <item name="colorPrimaryContainer">#4A2844</item>
+        <item name="colorOnPrimaryContainer">#FADCE8</item>
     </style>
     <style name="Theme.Rebuttal.Accounting" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:colorBackground">#FFFFFF</item>
@@ -50,6 +54,8 @@
         <item name="android:fontFamily">sans-serif</item>
         <item name="fontFamily">sans-serif</item>
         <item name="iconCurrentColor">#2B2118</item>
+        <item name="colorPrimaryContainer">#D8CFC0</item>
+        <item name="colorOnPrimaryContainer">#2B2118</item>
     </style>
     <style name="Theme.Rebuttal.AccountingDark" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:colorBackground">#181411</item>
@@ -67,6 +73,8 @@
         <item name="android:fontFamily">sans-serif</item>
         <item name="fontFamily">sans-serif</item>
         <item name="iconCurrentColor">#F2ECE1</item>
+        <item name="colorPrimaryContainer">#3D3127</item>
+        <item name="colorOnPrimaryContainer">#F5F1E6</item>
     </style>
     <style name="ShapeAppearance.Rebuttal.Sharp" parent="">
         <item name="cornerFamily">rounded</item>
@@ -96,6 +104,8 @@
         <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.Rebuttal.Sharp</item>
         <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.Rebuttal.Sharp</item>
         <item name="iconCurrentColor">#E6EDF3</item>
+        <item name="colorPrimaryContainer">#1B2842</item>
+        <item name="colorOnPrimaryContainer">#00D7FF</item>
     </style>
     <style name="Theme.Rebuttal.AspiringWebDevLight" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:colorBackground">#FFFFFF</item>
@@ -121,5 +131,26 @@
         <item name="shapeAppearanceCornerLarge">@style/ShapeAppearance.Rebuttal.Sharp</item>
         <item name="shapeAppearanceCornerExtraLarge">@style/ShapeAppearance.Rebuttal.Sharp</item>
         <item name="iconCurrentColor">#0F172A</item>
+        <item name="colorPrimaryContainer">#D0DCE8</item>
+        <item name="colorOnPrimaryContainer">#00668C</item>
+    </style>
+    <style name="ThemeOverlay.Rebuttal.Font.SansSerif" parent="">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
+    </style>
+
+    <style name="ThemeOverlay.Rebuttal.Font.Serif" parent="">
+        <item name="android:fontFamily">serif</item>
+        <item name="fontFamily">serif</item>
+    </style>
+
+    <style name="ThemeOverlay.Rebuttal.Font.Monospace" parent="">
+        <item name="android:fontFamily">monospace</item>
+        <item name="fontFamily">monospace</item>
+    </style>
+
+    <style name="ThemeOverlay.Rebuttal.Font.Cursive" parent="">
+        <item name="android:fontFamily">cursive</item>
+        <item name="fontFamily">cursive</item>
     </style>
 </resources>

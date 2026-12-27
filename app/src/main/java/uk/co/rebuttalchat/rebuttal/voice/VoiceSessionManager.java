@@ -4,7 +4,9 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -528,7 +530,7 @@ public final class VoiceSessionManager {
         AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
         if (am != null) {
             am.setMode(AudioManager.MODE_NORMAL);
-            am.setSpeakerphoneOn(false);
+            setSpeakerphoneCompat(am, false);
         }
 
         syncServiceForegroundState();
@@ -578,7 +580,7 @@ public final class VoiceSessionManager {
         AudioManager am = (AudioManager) appContext.getSystemService(Context.AUDIO_SERVICE);
         if (am != null) {
             am.setMode(AudioManager.MODE_IN_COMMUNICATION);
-            am.setSpeakerphoneOn(true);
+            setSpeakerphoneCompat(am, true);
         }
         boolean effectiveTalking = localMicEnabled && !localServerMuted;
         repo.sendVoicePacket(
@@ -596,6 +598,28 @@ public final class VoiceSessionManager {
             syncPeersFromRoom(room);
         }
         notifyListeners();
+    }
+
+    private static void setSpeakerphoneCompat(@NonNull AudioManager am, boolean on) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (on) {
+                for (AudioDeviceInfo device : am.getAvailableCommunicationDevices()) {
+                    if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                        am.setCommunicationDevice(device);
+                        return;
+                    }
+                }
+            } else {
+                am.clearCommunicationDevice();
+            }
+        } else {
+            setLegacySpeakerphone(am, on);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void setLegacySpeakerphone(@NonNull AudioManager am, boolean on) {
+        am.setSpeakerphoneOn(on);
     }
 
     private void handleSessionEnded(Profile sourceProfile) {

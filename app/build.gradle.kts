@@ -28,18 +28,39 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    sourceSets {
-        getByName("main") {
-            java.directories.add("../protocol")
-        }
-    }
     buildFeatures {
         viewBinding = true
     }
 }
+val compileProtocol = tasks.register<JavaCompile>("compileProtocol") {
+    group = "build"
+    description = "Compile protocol"
+    source = fileTree(file("../protocol")) {
+        include("**/*.java")
+    }
+    classpath = files(androidComponents.sdkComponents.bootClasspath)
+    destinationDirectory.set(layout.buildDirectory.dir("protocol-classes"))
+    sourceCompatibility = JavaVersion.VERSION_17.toString()
+    targetCompatibility = JavaVersion.VERSION_17.toString()
+    options.encoding = "UTF-8"
+}
+
+val packageProtocolJar = tasks.register<Jar>("packageProtocolJar") {
+    group = "build"
+    description = "Package protocol"
+    from(compileProtocol.map { it.destinationDirectory })
+    archiveFileName.set("rebuttal-protocol.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("protocol-libs"))
+}
+
+tasks.named("preBuild") {
+    dependsOn(packageProtocolJar)
+}
 
 dependencies {
+    implementation(files(packageProtocolJar.flatMap { it.archiveFile }))
     implementation(libs.activity.ktx)
+
     implementation(libs.appcompat)
     implementation(libs.constraintlayout)
     implementation(libs.androidx.drawerlayout)

@@ -977,7 +977,9 @@ public final class RebuttalConnectionService extends Service {
             @NonNull RoomId roomId,
             @NonNull List<V1SharedMessageReal> messages
     ) {
-        if (messages.isEmpty()) return;
+        if (messages.isEmpty()) {
+            return;
+        }
         ProfileId profileId = mc.profile.profileId;
         SessionState state = mc.session.state;
 

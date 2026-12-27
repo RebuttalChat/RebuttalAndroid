@@ -1,4 +1,4 @@
-package uk.co.rebuttalchat.rebuttal.ui;
+package uk.co.rebuttalchat.rebuttal.ui.voice;
 
 import android.graphics.Color;
 import android.view.LayoutInflater;
@@ -37,7 +37,6 @@ public final class ParticipantTile {
     private final boolean eglInitialized;
     private final float defaultVideoAspect;
     private float videoAspect;
-    private int lastRowHeightPx = 0;
     @Nullable private VideoTrack boundTrack;
 
     public ParticipantTile(
@@ -62,7 +61,7 @@ public final class ParticipantTile {
                         float nextAspect = (float) w / (float) h;
                         if (Math.abs(nextAspect - videoAspect) > 0.01f) {
                             videoAspect = nextAspect;
-                            binding.getRoot().post(() -> applyAspectSize(lastRowHeightPx, true));
+                            binding.getRoot().post(() -> applyAspectRatio(true));
                         }
                     }
                 }
@@ -81,7 +80,7 @@ public final class ParticipantTile {
         return binding.getRoot();
     }
 
-    public void bind(Item item, int rowHeightPx, VoiceSessionManager voiceManager) {
+    public void bind(Item item, VoiceSessionManager voiceManager) {
         binding.tvTileName.setText(item.title());
         binding.tvTileBadge.setText(item.badgeText());
         binding.tvTileBadge.setVisibility(item.badgeText().isEmpty() ? View.GONE : View.VISIBLE);
@@ -132,22 +131,17 @@ public final class ParticipantTile {
             binding.btnTileStreamAction.setVisibility(View.GONE);
             binding.btnTileStreamAction.setOnClickListener(null);
         }
-        applyAspectSize(rowHeightPx, hasVideo);
-
+        applyAspectRatio(hasVideo);
     }
 
-    private void applyAspectSize(int rowHeightPx, boolean hasVideo) {
-        if (rowHeightPx <= 0) {
-            return;
-        }
-        this.lastRowHeightPx = rowHeightPx;
+    private void applyAspectRatio(boolean hasVideo) {
         float aspect = hasVideo ? videoAspect : 1.0f;
-        int widthPx = Math.round(rowHeightPx * aspect);
-        ViewGroup.LayoutParams lp = getRoot().getLayoutParams();
-        if (lp != null && (lp.width != widthPx || lp.height != rowHeightPx)) {
-            lp.width = widthPx;
-            lp.height = rowHeightPx;
-            getRoot().setLayoutParams(lp);
+        ViewGroup.LayoutParams rawLp = getRoot().getLayoutParams();
+        if (rawLp instanceof ParticipantGridLayout.TileLayoutParams tlp) {
+            if (Math.abs(tlp.aspectRatio - aspect) > 0.005f) {
+                tlp.aspectRatio = aspect;
+                getRoot().setLayoutParams(tlp);
+            }
         }
     }
 

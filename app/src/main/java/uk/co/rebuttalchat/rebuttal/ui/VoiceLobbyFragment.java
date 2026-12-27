@@ -8,6 +8,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
@@ -45,6 +46,7 @@ import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 import uk.co.rebuttalchat.rebuttal.ui.voice.LobbyEntry;
 import uk.co.rebuttalchat.rebuttal.ui.voice.LobbyEntryBuilder;
 import uk.co.rebuttalchat.rebuttal.ui.voice.LobbyPeerAdapter;
+import uk.co.rebuttalchat.rebuttal.ui.voice.ParticipantTile;
 import uk.co.rebuttalchat.rebuttal.voice.PeerMediaState;
 import uk.co.rebuttalchat.rebuttal.voice.VoiceSessionManager;
 import uk.co.rebuttalchat.rebuttal.voice.VoiceStateListener;
@@ -60,6 +62,19 @@ public final class VoiceLobbyFragment extends Fragment
     private RoomId roomId;
     private LobbyPeerAdapter lobbyAdapter;
     private final Map<String, ParticipantTile> activeVoiceTileHolders = new LinkedHashMap<>();
+    @Nullable
+    private String focusedTileKey = null;
+    private final OnBackPressedCallback exitFocusBackCallback =
+            new OnBackPressedCallback(false) {
+                @Override
+                public void handleOnBackPressed() {
+                    if (focusedTileKey != null) {
+                        focusedTileKey = null;
+                        setEnabled(false);
+                        renderState();
+                    }
+                }
+            };
 
     public static VoiceLobbyFragment newInstance(@Nullable ProfileId profileId, @NonNull RoomId roomId) {
         VoiceLobbyFragment f = new VoiceLobbyFragment();
@@ -90,6 +105,8 @@ public final class VoiceLobbyFragment extends Fragment
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        requireActivity().getOnBackPressedDispatcher()
+                .addCallback(getViewLifecycleOwner(), exitFocusBackCallback);
         lobbyAdapter = new LobbyPeerAdapter();
         binding.rvVoicePeers.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.rvVoicePeers.setAdapter(lobbyAdapter);
@@ -168,6 +185,8 @@ public final class VoiceLobbyFragment extends Fragment
     }
 
     private void clearActiveTiles() {
+        focusedTileKey = null;
+        exitFocusBackCallback.setEnabled(false);
         for (ParticipantTile th : activeVoiceTileHolders.values()) {
             th.release();
         }
@@ -183,14 +202,35 @@ public final class VoiceLobbyFragment extends Fragment
         binding.rvVoicePeers.setVisibility(View.GONE);
         binding.layoutVoiceTiles.setVisibility(View.VISIBLE);
 
-        int count = tiles.size();
-        int heightRes = count <= 2
-                ? R.dimen.voice_tile_height_large
-                : (count <= 4 ? R.dimen.voice_tile_height_medium : R.dimen.voice_tile_height_compact);
-        int rowHeightPx = getResources().getDimensionPixelSize(heightRes);
+        if (focusedTileKey != null) {
+            boolean stillPresent = false;
+            for (ParticipantTile.Item item : tiles) {
+                if (focusedTileKey.equals(item.key())) {
+                    stillPresent = true;
+                    break;
+                }
+            }
+            if (!stillPresent) {
+                focusedTileKey = null;
+            }
+        }
 
-        Set<String> keepKeys = new HashSet<>(tiles.size());
-        for (ParticipantTile.Item item : tiles) {
+        exitFocusBackCallback.setEnabled(focusedTileKey != null);
+        List<ParticipantTile.Item> visibleTiles;
+        if (focusedTileKey != null) {
+            visibleTiles = new ArrayList<>(1);
+            for (ParticipantTile.Item item : tiles) {
+                if (focusedTileKey.equals(item.key())) {
+                    visibleTiles.add(item);
+                    break;
+                }
+            }
+        } else {
+            visibleTiles = tiles;
+        }
+
+        Set<String> keepKeys = new HashSet<>(visibleTiles.size());
+        for (ParticipantTile.Item item : visibleTiles) {
             keepKeys.add(item.key());
         }
         Iterator<Map.Entry<String, ParticipantTile>> it = activeVoiceTileHolders.entrySet().iterator();
@@ -204,8 +244,9 @@ public final class VoiceLobbyFragment extends Fragment
         }
 
         EglBase.Context eglCtx = voiceManager.getSharedEglContext();
-        for (ParticipantTile.Item item : tiles) {
-            ParticipantTile holder = activeVoiceTileHolders.get(item.key());
+        for (ParticipantTile.Item item : visibleTiles) {
+            final String tileKey = item.key();
+            ParticipantTile holder = activeVoiceTileHolders.get(tileKey);
             if (holder == null) {
                 holder = new ParticipantTile(
                         getLayoutInflater(),
@@ -213,11 +254,16 @@ public final class VoiceLobbyFragment extends Fragment
                         eglCtx,
                         item.isLivestreamTile() ? (16f / 9f) : 1f
                 );
-                activeVoiceTileHolders.put(item.key(), holder);
+                activeVoiceTileHolders.put(tileKey, holder);
                 binding.layoutVoiceTiles.addView(holder.getRoot());
             }
-            holder.bind(item, rowHeightPx, voiceManager);
+            holder.getRoot().setOnClickListener(v -> {
+                focusedTileKey = tileKey.equals(focusedTileKey) ? null : tileKey;
+                renderState();
+            });
+            holder.bind(item, voiceManager);
         }
+        binding.layoutVoiceTiles.requestLayout();
     }
 
     private void renderState() {

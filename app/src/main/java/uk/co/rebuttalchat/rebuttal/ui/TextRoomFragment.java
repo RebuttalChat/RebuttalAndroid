@@ -1,12 +1,19 @@
 package uk.co.rebuttalchat.rebuttal.ui;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.MediaRecorder;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.Editable;
 import android.view.GestureDetector;
@@ -22,6 +29,7 @@ import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -35,6 +43,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -93,6 +102,41 @@ public final class TextRoomFragment extends Fragment
     private String draftMessageId = UUID.randomUUID().toString();
     private Uri cameraCaptureUri;
     private long pendingScrollMessageIdx = -1;
+
+    @Nullable
+    private MediaRecorder voiceRecorder;
+    @Nullable
+    private File activeVoiceNoteFile;
+    private boolean isRecordingVoiceNote = false;
+    private long voiceRecordStartedAtMs = 0L;
+    private final Handler voiceTimerHandler = new Handler(Looper.getMainLooper());
+    private final Runnable voiceTimerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isRecordingVoiceNote || binding == null) {
+                return;
+            }
+            long elapsedSec = Math.max(0L, (SystemClock.elapsedRealtime() - voiceRecordStartedAtMs) / 1000L);
+            long mins = elapsedSec / 60L;
+            long secs = elapsedSec % 60L;
+            binding.tvVoiceRecordTimer.setText(String.format(Locale.US, "%d:%02d", mins, secs));
+            voiceTimerHandler.postDelayed(this, 250L);
+        }
+    };
+
+    private final ActivityResultLauncher<String> recordAudioPermLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (granted) {
+                    startVoiceNoteRecorder();
+                } else if (getContext() != null) {
+                    Toast.makeText(
+                            requireContext(),
+                            R.string.mic_permission_required_voice_note,
+                            Toast.LENGTH_SHORT
+                    ).show();
+                }
+            });
+
     private final ActivityResultLauncher<PickVisualMediaRequest> pickMediaLauncher =
             registerForActivityResult(new ActivityResultContracts.PickMultipleVisualMedia(), uris -> {
                 if (uris != null && !uris.isEmpty()) {
@@ -249,7 +293,14 @@ public final class TextRoomFragment extends Fragment
             updatePendingTagsBanner();
         });
 
-        binding.btnSendMessage.setOnClickListener(v -> sendCurrentInput());
+        binding.btnDiscardVoiceNote.setOnClickListener(v -> cancelVoiceNoteRecording());
+        binding.btnSendMessage.setOnClickListener(v -> {
+            if (isRecordingVoiceNote) {
+                finishAndSendVoiceNote();
+            } else {
+                sendCurrentInput();
+            }
+        });
         updatePermissionsUi(repo.getSessionState(profileId));
 
         List<V1SharedMessageReal> cached = repo.getRoomCache().getCachedRoomMessages(profileId, roomId);
@@ -315,6 +366,7 @@ public final class TextRoomFragment extends Fragment
     }
     @Override
     public void onDestroyView() {
+        cancelVoiceNoteRecording();
         attachOptionsController.dismiss();
         existingUploadsController.dismiss();
         binding = null;
@@ -533,8 +585,13 @@ public final class TextRoomFragment extends Fragment
 
             @Override
             public void onRecordVoiceNote() {
-                // TODO VOICE NOTES
-                //startVoiceNoteRecorder();
+                if (ContextCompat.checkSelfPermission(
+                        requireContext(), Manifest.permission.RECORD_AUDIO)
+                        == PackageManager.PERMISSION_GRANTED) {
+                    startVoiceNoteRecorder();
+                } else {
+                    recordAudioPermLauncher.launch(Manifest.permission.RECORD_AUDIO);
+                }
             }
 
             @Override
@@ -558,6 +615,143 @@ public final class TextRoomFragment extends Fragment
         });
 
     }
+    private void startVoiceNoteRecorder() {
+        if (binding == null || isRecordingVoiceNote || profileId == null) {
+            return;
+        }
+        dismissKeyboardAndInputFocus();
+        try {
+            File dir = new File(requireContext().getCacheDir(), "pending_uploads");
+            if (!dir.exists()) {
+                dir.mkdirs();
+            }
+            boolean useOggOpus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+            File outFile = new File(dir, "voice_" + System.currentTimeMillis() + (useOggOpus ? ".ogg" : ".m4a"));
+            MediaRecorder recorder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    ? new MediaRecorder(requireContext().createAttributionContext("voice_audio"))
+                    : new MediaRecorder();
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            if (useOggOpus) {
+                recorder.setOutputFormat(MediaRecorder.OutputFormat.OGG);
+                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS);
+                recorder.setAudioEncodingBitRate(48_000);
+                recorder.setAudioSamplingRate(48_000);
+            } else {
+                recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+                recorder.setAudioEncodingBitRate(96_000);
+                recorder.setAudioSamplingRate(44_100);
+            }
+            recorder.setOutputFile(outFile.getAbsolutePath());
+            recorder.prepare();
+            recorder.start();
+
+            this.voiceRecorder = recorder;
+            this.activeVoiceNoteFile = outFile;
+            this.isRecordingVoiceNote = true;
+            this.voiceRecordStartedAtMs = SystemClock.elapsedRealtime();
+
+            binding.etMessageInput.setVisibility(View.GONE);
+            binding.btnAttachImage.setVisibility(View.GONE);
+            binding.layoutVoiceRecorder.setVisibility(View.VISIBLE);
+            binding.tvVoiceRecordTimer.setText("0:00");
+            voiceTimerHandler.removeCallbacks(voiceTimerRunnable);
+            voiceTimerHandler.postDelayed(voiceTimerRunnable, 250L);
+        } catch (Exception e) {
+            releaseVoiceRecorder();
+            Toast.makeText(requireContext(), "Microphone unavailable: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void cancelVoiceNoteRecording() {
+        voiceTimerHandler.removeCallbacks(voiceTimerRunnable);
+        isRecordingVoiceNote = false;
+        releaseVoiceRecorder();
+        if (activeVoiceNoteFile != null && activeVoiceNoteFile.exists()) {
+            activeVoiceNoteFile.delete();
+        }
+        activeVoiceNoteFile = null;
+        if (binding != null) {
+            binding.layoutVoiceRecorder.setVisibility(View.GONE);
+            binding.etMessageInput.setVisibility(View.VISIBLE);
+            binding.btnAttachImage.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void finishAndSendVoiceNote() {
+        if (!isRecordingVoiceNote || profileId == null) {
+            return;
+        }
+        voiceTimerHandler.removeCallbacks(voiceTimerRunnable);
+        isRecordingVoiceNote = false;
+        boolean stoppedCleanly = stopVoiceRecorderGracefully();
+        File recordedFile = this.activeVoiceNoteFile;
+        this.activeVoiceNoteFile = null;
+
+        if (binding != null) {
+            binding.layoutVoiceRecorder.setVisibility(View.GONE);
+            binding.etMessageInput.setVisibility(View.VISIBLE);
+            binding.btnAttachImage.setVisibility(View.VISIBLE);
+        }
+
+        if (!stoppedCleanly || recordedFile == null || !recordedFile.exists() || recordedFile.length() == 0L) {
+            if (recordedFile != null && recordedFile.exists()) {
+                recordedFile.delete();
+            }
+            return;
+        }
+
+        String uploadReqId = UUID.randomUUID().toString();
+        String mimeType = recordedFile.getName().endsWith(".ogg") ? "audio/ogg" : "audio/mp4";
+        Uri localUri = Uri.fromFile(recordedFile);
+        pendingAttachments.add(new PendingAttachmentItem(uploadReqId, localUri, null, recordedFile.getName()));
+        SessionAction.UploadFile uploadAction = new SessionAction.UploadFile(
+                profileId,
+                recordedFile.getName(),
+                mimeType,
+                recordedFile.getAbsolutePath(),
+                uploadReqId
+        );
+        repo.stageImmediateUpload(uploadAction, draftMessageId);
+        sendCurrentInput();
+    }
+
+    private boolean stopVoiceRecorderGracefully() {
+        MediaRecorder r = this.voiceRecorder;
+        this.voiceRecorder = null;
+        if (r == null) {
+            return false;
+        }
+        try {
+            r.stop();
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            try {
+                r.reset();
+                r.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void releaseVoiceRecorder() {
+        MediaRecorder r = this.voiceRecorder;
+        this.voiceRecorder = null;
+        if (r != null) {
+            try {
+                r.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                r.reset();
+                r.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
     public void attachExistingUpload(@NonNull V1SharedUpload upload) {
         pendingAttachments.add(new PendingAttachmentItem(null, null, upload, upload.fileName()));
         renderPendingAttachmentsRow();

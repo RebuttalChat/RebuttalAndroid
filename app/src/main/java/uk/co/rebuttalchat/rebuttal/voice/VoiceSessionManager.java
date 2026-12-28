@@ -81,9 +81,8 @@ public final class VoiceSessionManager {
     private static volatile boolean webRtcGlobalsInitialized = false;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final CopyOnWriteArrayList<VoiceStateListener> listeners = new CopyOnWriteArrayList<>();
-
-    private volatile ProfileId activeProfileId;
-    private volatile RoomId activeVoiceRoomId;
+    @Nullable private volatile ProfileId activeProfileId;
+    @Nullable private volatile RoomId activeVoiceRoomId;
     private volatile boolean sessionJoined = false;
     private volatile PeerId localPeerId;
 
@@ -128,9 +127,9 @@ public final class VoiceSessionManager {
         this.appContext = appContext;
     }
 
-
     public synchronized void toggleMic() {
-        if (!isSessionJoined() || activeProfileId == null) {
+        ProfileId profileId = activeProfileId;
+        if (!isSessionJoined() || profileId == null) {
             return;
         }
         localMicEnabled = !localMicEnabled;
@@ -139,7 +138,7 @@ public final class VoiceSessionManager {
             localAudioTrack.setEnabled(effectiveTalking);
         }
         SessionRepository.getInstance(appContext).sendVoicePacket(
-                activeProfileId,
+                profileId,
                 V1CtsPeerDeviceState.builder()
                         .audio(localMicEnabled)
                         .talking(effectiveTalking)
@@ -150,7 +149,8 @@ public final class VoiceSessionManager {
     }
 
     public synchronized void toggleWebcam() {
-        if (!isSessionJoined() || activeProfileId == null) {
+        ProfileId profileId = activeProfileId;
+        if (!isSessionJoined() || profileId == null) {
             return;
         }
         localWebcamEnabled = !localWebcamEnabled;
@@ -171,7 +171,7 @@ public final class VoiceSessionManager {
         }
         syncServiceForegroundState();
         SessionRepository.getInstance(appContext).sendVoicePacket(
-                activeProfileId,
+                profileId,
                 V1CtsPeerDeviceState.builder()
                         .webcam(localWebcamEnabled)
                         .build()
@@ -251,10 +251,10 @@ public final class VoiceSessionManager {
         } else if (packet instanceof V1StcPeerDeviceState pds) {
             if (!pds.peerId().equals(localPeerId)) {
                 PeerMediaState pms = peerStates.computeIfAbsent(pds.peerId(), PeerMediaState::new);
-                pms.webcam = Boolean.TRUE.equals(pds.webcam());
-                pms.audio = Boolean.TRUE.equals(pds.audio());
+                pms.webcam = pds.webcam();
+                pms.audio = pds.audio();
                 pms.livestream = pds.livestream();
-                pms.talking = Boolean.TRUE.equals(pds.talking());
+                pms.talking = pds.talking();
                 if (pms.livestream == null) {
                     pms.watchingLivestream = false;
                 }
@@ -271,14 +271,14 @@ public final class VoiceSessionManager {
         } else if (packet instanceof V1StcUpdateUsers uu) {
             suppressedUsers.clear();
             for (V1SharedUser u : uu.userList()) {
-                if (Boolean.TRUE.equals(u.suppress())) {
+                if (u.suppress()) {
                     suppressedUsers.add(u.id());
                 }
             }
             applySuppressFlags(sourceProfile.profileId);
             notifyListeners();
         } else if (packet instanceof V1StcServerMute sm) {
-            if (Boolean.TRUE.equals(sm.message())) {
+            if (sm.message()) {
                 suppressedUsers.add(sm.userId());
             } else {
                 suppressedUsers.remove(sm.userId());
@@ -454,12 +454,13 @@ public final class VoiceSessionManager {
         }, new MediaConstraints());
     }
 
-    private void sendPeerVideo(PeerId toPeer, Object payload) {
-        if (activeProfileId == null || toPeer == null) {
+    private void sendPeerVideo(@Nullable PeerId toPeer, @NonNull Object payload) {
+        ProfileId profileId = activeProfileId;
+        if (profileId == null || toPeer == null) {
             return;
         }
         SessionRepository.getInstance(appContext).sendVoicePacket(
-                activeProfileId,
+                profileId,
                 V1CtsPeerVideo.builder(toPeer, payload).build()
         );
     }
@@ -470,20 +471,24 @@ public final class VoiceSessionManager {
         if (svc != null) {
             svc.updateVoiceForegroundState(inCall, localWebcamEnabled);
         }
-        assert (svc != null);
-        if (inCall && activeProfileId != null && activeVoiceRoomId != null) {
+        ProfileId profileId = activeProfileId;
+        RoomId roomId = activeVoiceRoomId;
+        if (inCall && profileId != null && roomId != null) {
             SessionRepository repo = SessionRepository.getInstance(appContext);
-            Profile profile = repo.findProfile(activeProfileId);
-            SessionState state = repo.getSessionState(activeProfileId);
-            V1SharedRoom room = state.findRoom(activeVoiceRoomId);
-            String roomName = room != null ? room.name() : svc.getString(R.string.voice_room_nameless);
-            int participantCount = (room != null && room.peers() != null && !room.peers().isEmpty())
+            Profile profile = repo.findProfile(profileId);
+            if (profile == null) {
+                return;
+            }
+            SessionState state = repo.getSessionState(profileId);
+            V1SharedRoom room = state.findRoom(roomId);
+            String roomName = room != null ? room.name() : appContext.getString(R.string.voice_room_nameless);
+            int participantCount = (room != null && !room.peers().isEmpty())
                     ? room.peers().size()
                     : (peerStates.size() + 1);
             NotificationHelper.updateActiveCallNotification(
                     appContext,
                     profile,
-                    activeVoiceRoomId,
+                    roomId,
                     roomName,
                     participantCount,
                     localMicEnabled,
@@ -537,7 +542,7 @@ public final class VoiceSessionManager {
         appContext.stopService(new Intent(appContext, VoiceOverlayService.class));
     }
 
-    private void handleSessionStarted(Profile profile, RoomId roomId) {
+    private void handleSessionStarted(@NonNull Profile profile, @NonNull RoomId roomId) {
         SessionRepository repo = SessionRepository.getInstance(appContext);
         if (isInVoiceRoom()
                 && (!profile.profileId.equals(activeProfileId) || !roomId.equals(activeVoiceRoomId))) {
@@ -565,7 +570,7 @@ public final class VoiceSessionManager {
         peerStates.clear();
         suppressedUsers.clear();
         for (V1SharedUser u : state.users) {
-            if (Boolean.TRUE.equals(u.suppress())) {
+            if (u.suppress()) {
                 suppressedUsers.add(u.id());
             }
         }
@@ -588,7 +593,6 @@ public final class VoiceSessionManager {
                 V1CtsPeerDeviceState.builder()
                         .webcam(localWebcamEnabled)
                         .audio(localMicEnabled)
-                        .livestream(null)
                         .talking(effectiveTalking)
                         .build()
         );
@@ -977,29 +981,50 @@ public final class VoiceSessionManager {
     }
 
     private void initPersistentLocalVideoTrack() {
-        if (factory == null || rootEglBase == null || localVideoTrack != null) {
+        PeerConnectionFactory pcf = factory;
+        EglBase egl = rootEglBase;
+        if (pcf == null || egl == null || localVideoTrack != null) {
             return;
         }
-        surfaceTextureHelper = SurfaceTextureHelper.create("RebuttalCapture", rootEglBase.getEglBaseContext());
-        localVideoSource = factory.createVideoSource(false);
+        SurfaceTextureHelper helper = SurfaceTextureHelper.create("RebuttalCapture", egl.getEglBaseContext());
+        VideoSource videoSource = pcf.createVideoSource(false);
+        if (helper == null || videoSource == null) {
+            if (helper != null) {
+                helper.dispose();
+            }
+            if (videoSource != null) {
+                videoSource.dispose();
+            }
+            return;
+        }
+        surfaceTextureHelper = helper;
+        localVideoSource = videoSource;
+
         ClientPreferences prefs = new ClientPreferences(appContext);
         boolean blurOn = prefs.isBlurBackground();
         boolean hwBlur = prefs.isHardwareBlur();
-        cpuBlurProcessor = new BackgroundBlurSW(blurOn && !hwBlur);
-        glBlurProcessor = new BackgroundBlurGL(
-                surfaceTextureHelper,
+        BackgroundBlurSW swBlur = new BackgroundBlurSW(blurOn && !hwBlur);
+        BackgroundBlurGL glBlur = new BackgroundBlurGL(
+                helper,
                 blurOn && hwBlur,
-                cpuBlurProcessor,
+                swBlur,
                 () -> mainHandler.post(() -> {
                     ClientPreferences p = new ClientPreferences(appContext);
                     p.setHardwareBlur(false);
                     updateBlurSettings(p.isBlurBackground(), false);
                 })
         );
-        localVideoSource.setVideoProcessor(hwBlur ? glBlurProcessor : cpuBlurProcessor);
-        localVideoTrack = factory.createVideoTrack("rebuttal_video_main", localVideoSource);
-        localVideoTrack.setEnabled(localWebcamEnabled);
+        cpuBlurProcessor = swBlur;
+        glBlurProcessor = glBlur;
+
+        videoSource.setVideoProcessor(hwBlur ? glBlur : swBlur);
+        VideoTrack track = pcf.createVideoTrack("rebuttal_video_main", videoSource);
+        if (track != null) {
+            track.setEnabled(localWebcamEnabled);
+            localVideoTrack = track;
+        }
     }
+    @Nullable
     private static String tagVideoSections(String sdp) {
         if (sdp == null) {
             return null;

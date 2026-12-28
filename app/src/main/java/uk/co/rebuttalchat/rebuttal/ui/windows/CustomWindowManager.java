@@ -41,6 +41,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import uk.co.rebuttalchat.java.protocol.RoomId;
+import uk.co.rebuttalchat.java.protocol.UserId;
 import uk.co.rebuttalchat.java.protocol.V1SharedCustomWindow;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoomType;
@@ -265,13 +267,20 @@ public final class CustomWindowManager {
             ow.bodySlot.addView(bodyView);
         }
 
-        List<V1SharedUiButton> actions = win.actions();
+        List<V1SharedUiButton> actions = win.actionsOrNull();
         if (actions != null && !actions.isEmpty()) {
             ow.actionsSlot.setVisibility(View.VISIBLE);
             for (int i = 0; i < actions.size(); i++) {
                 V1SharedUiButton btn = actions.get(i);
                 MaterialButton mb = createStyledButton(
-                        activity, btn.label(), btn.style(), btn.id(), btn.closeWindow(), profile.profileId, win.windowId(), ow);
+                        activity,
+                        btn.label(),
+                        btn.styleOrNull(),
+                        btn.id(),
+                        btn.closeWindowOrNull(),
+                        profile.profileId,
+                        win.windowId(),
+                        ow);
                 if (i > 0) {
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -306,17 +315,16 @@ public final class CustomWindowManager {
         if (node instanceof V1SharedUiVstack vstack) {
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
-            int gap = dp(vstack.spacing() != null ? vstack.spacing() : 8);
+            Double vSpacing = vstack.spacingOrNull();
+            int gap = dp(vSpacing != null ? vSpacing.floatValue() : 8f);
             List<V1SharedUiNode> children = vstack.children();
-            if (children != null) {
-                for (int i = 0; i < children.size(); i++) {
-                    View child = buildNodeView(ctx, profile, state, windowId, ow, children.get(i), false);
-                    if (child != null) {
-                        if (i > 0 && gap > 0) {
-                            applyTopMargin(child, gap);
-                        }
-                        col.addView(child);
+            for (int i = 0; i < children.size(); i++) {
+                View child = buildNodeView(ctx, profile, state, windowId, ow, children.get(i), false);
+                if (child != null) {
+                    if (i > 0 && gap > 0) {
+                        applyTopMargin(child, gap);
                     }
+                    col.addView(child);
                 }
             }
             return col;
@@ -330,23 +338,21 @@ public final class CustomWindowManager {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            int gap = dp(hstack.spacing() != null ? hstack.spacing() : 8);
+            Double hSpacing = hstack.spacingOrNull();
+            int gap = dp(hSpacing != null ? hSpacing.floatValue() : 8f);
             List<V1SharedUiNode> children = hstack.children();
-            if (children != null) {
-                for (int i = 0; i < children.size(); i++) {
-                    View child = buildNodeView(ctx, profile, state, windowId, ow, children.get(i), true);
-                    if (child != null) {
-                        if (i > 0 && gap > 0) {
-                            applyStartMargin(child, gap);
-                        }
-                        row.addView(child);
+            for (int i = 0; i < children.size(); i++) {
+                View child = buildNodeView(ctx, profile, state, windowId, ow, children.get(i), true);
+                if (child != null) {
+                    if (i > 0 && gap > 0) {
+                        applyStartMargin(child, gap);
                     }
+                    row.addView(child);
                 }
             }
             hsv.addView(row);
             return hsv;
         }
-
         if (node instanceof V1SharedUiSection section) {
             MaterialCardView card = new MaterialCardView(ctx);
             card.setCardBackgroundColor(MaterialColors.getColor(
@@ -361,16 +367,18 @@ public final class CustomWindowManager {
             int p = dp(12);
             inner.setPadding(p, p, p, p);
 
-            if (section.title() != null && !section.title().isEmpty()) {
+            String title = section.titleOrNull();
+            if (title != null && !title.isEmpty()) {
                 TextView tvTitle = new TextView(ctx);
-                tvTitle.setText(section.title());
+                tvTitle.setText(title);
                 tvTitle.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall);
                 tvTitle.setTypeface(tvTitle.getTypeface(), Typeface.BOLD);
                 inner.addView(tvTitle);
             }
-            if (section.description() != null && !section.description().isEmpty()) {
+            String description = section.descriptionOrNull();
+            if (description != null && !description.isEmpty()) {
                 TextView tvDesc = new TextView(ctx);
-                tvDesc.setText(section.description());
+                tvDesc.setText(description);
                 tvDesc.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
                 tvDesc.setTextColor(MaterialColors.getColor(
                         ctx, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
@@ -379,13 +387,11 @@ public final class CustomWindowManager {
             }
 
             List<V1SharedUiNode> children = section.children();
-            if (children != null) {
-                for (V1SharedUiNode childNode : children) {
-                    View child = buildNodeView(ctx, profile, state, windowId, ow, childNode, false);
-                    if (child != null) {
-                        applyTopMargin(child, dp(8));
-                        inner.addView(child);
-                    }
+            for (V1SharedUiNode childNode : children) {
+                View child = buildNodeView(ctx, profile, state, windowId, ow, childNode, false);
+                if (child != null) {
+                    applyTopMargin(child, dp(8));
+                    inner.addView(child);
                 }
             }
             card.addView(inner);
@@ -395,7 +401,8 @@ public final class CustomWindowManager {
             TextView tv = new TextView(ctx);
             tv.setText(textNode.content());
             tv.setTextIsSelectable(true);
-            V1SharedUiTextStyle style = textNode.style() != null ? textNode.style() : V1SharedUiTextStyle.BODY;
+            V1SharedUiTextStyle rawStyle = textNode.styleOrNull();
+            V1SharedUiTextStyle style = rawStyle != null ? rawStyle : V1SharedUiTextStyle.BODY;
             switch (style) {
                 case HEADING -> {
                     tv.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium);
@@ -417,19 +424,19 @@ public final class CustomWindowManager {
                 case ERROR -> {
                     tv.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
                     tv.setTextColor(MaterialColors.getColor(
-                            ctx, androidx.appcompat.R.attr.colorError
-                            , Color.RED));
+                            ctx, androidx.appcompat.R.attr.colorError, Color.RED));
                 }
                 case BODY -> tv.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium);
             }
             return tv;
         }
-
         if (node instanceof V1SharedUiImage imgNode) {
             ImageView iv = new ImageView(ctx);
             iv.setAdjustViewBounds(true);
-            int w = imgNode.width() != null ? dp(imgNode.width()) : ViewGroup.LayoutParams.WRAP_CONTENT;
-            int h = imgNode.height() != null ? dp(imgNode.height()) : ViewGroup.LayoutParams.WRAP_CONTENT;
+            Integer width = imgNode.widthOrNull();
+            Integer height = imgNode.heightOrNull();
+            int w = width != null ? dp(width) : ViewGroup.LayoutParams.WRAP_CONTENT;
+            int h = height != null ? dp(height) : ViewGroup.LayoutParams.WRAP_CONTENT;
             iv.setLayoutParams(new LinearLayout.LayoutParams(w, h));
             String resolved = resolveServerAsset(profile.authority, imgNode.url());
             Glide.with(iv).load(resolved).placeholder(R.drawable.bg_image_placeholder).into(iv);
@@ -445,11 +452,13 @@ public final class CustomWindowManager {
 
         if (node instanceof V1SharedUiTextinput ti) {
             TextInputLayout til = new TextInputLayout(ctx);
-            if (ti.label() != null) {
-                til.setHint(ti.label());
+            String label = ti.labelOrNull();
+            if (label != null) {
+                til.setHint(label);
             }
-            if (ti.placeholder() != null) {
-                til.setPlaceholderText(ti.placeholder());
+            String placeholder = ti.placeholderOrNull();
+            if (placeholder != null) {
+                til.setPlaceholderText(placeholder);
             }
             if (!inHorizontal) {
                 til.setLayoutParams(new LinearLayout.LayoutParams(
@@ -457,8 +466,8 @@ public final class CustomWindowManager {
             }
 
             TextInputEditText et = new TextInputEditText(til.getContext());
-            boolean multi = Boolean.TRUE.equals(ti.multiline());
-            boolean secret = Boolean.TRUE.equals(ti.secret());
+            boolean multi = Boolean.TRUE.equals(ti.multilineOrNull());
+            boolean secret = Boolean.TRUE.equals(ti.secretOrNull());
             if (secret) {
                 et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 et.setTransformationMethod(PasswordTransformationMethod.getInstance());
@@ -470,13 +479,15 @@ public final class CustomWindowManager {
                 et.setImeOptions(EditorInfo.IME_ACTION_DONE);
             }
 
+            String tiValue = ti.valueOrNull();
             String initial = ow.inputValues.containsKey(ti.id())
                     ? ow.inputValues.get(ti.id())
-                    : (ti.value() != null ? ti.value() : "");
+                    : (tiValue != null ? tiValue : "");
             ow.inputValues.put(ti.id(), initial);
             et.setText(initial);
 
-            V1SharedUiTrigger trigger = ti.trigger() != null ? ti.trigger() : V1SharedUiTrigger.CHANGE;
+            V1SharedUiTrigger rawTrigger = ti.triggerOrNull();
+            V1SharedUiTrigger trigger = rawTrigger != null ? rawTrigger : V1SharedUiTrigger.CHANGE;
             et.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
@@ -502,11 +513,11 @@ public final class CustomWindowManager {
             til.addView(et);
             return til;
         }
-
         if (node instanceof V1SharedUiNumberinput ni) {
             TextInputLayout til = new TextInputLayout(ctx);
-            if (ni.label() != null) {
-                til.setHint(ni.label());
+            String label = ni.labelOrNull();
+            if (label != null) {
+                til.setHint(label);
             }
             if (!inHorizontal) {
                 til.setLayoutParams(new LinearLayout.LayoutParams(
@@ -514,7 +525,8 @@ public final class CustomWindowManager {
             }
 
             TextInputEditText et = new TextInputEditText(til.getContext());
-            boolean hasDecimal = ni.step() != null && ni.step() % 1.0 != 0.0;
+            Double step = ni.stepOrNull();
+            boolean hasDecimal = step != null && step % 1.0 != 0.0;
             int flags = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED;
             if (hasDecimal) {
                 flags |= InputType.TYPE_NUMBER_FLAG_DECIMAL;
@@ -522,13 +534,15 @@ public final class CustomWindowManager {
             et.setInputType(flags);
             et.setImeOptions(EditorInfo.IME_ACTION_DONE);
 
+            Double niValue = ni.valueOrNull();
             String initial = ow.inputValues.containsKey(ni.id())
                     ? ow.inputValues.get(ni.id())
-                    : (ni.value() != null ? String.valueOf(ni.value()) : "");
+                    : (niValue != null ? String.valueOf(niValue) : "");
             ow.inputValues.put(ni.id(), initial);
             et.setText(initial);
 
-            V1SharedUiTrigger trigger = ni.trigger() != null ? ni.trigger() : V1SharedUiTrigger.CHANGE;
+            V1SharedUiTrigger rawTrigger = ni.triggerOrNull();
+            V1SharedUiTrigger trigger = rawTrigger != null ? rawTrigger : V1SharedUiTrigger.CHANGE;
             et.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
@@ -558,17 +572,19 @@ public final class CustomWindowManager {
             LinearLayout wrap = new LinearLayout(ctx);
             wrap.setOrientation(LinearLayout.VERTICAL);
 
-            float min = sl.min() != null ? sl.min().floatValue() : 0f;
-            float max = sl.max() != null ? sl.max().floatValue() : 100f;
+            float min = sl.min().floatValue();
+            float max = sl.max().floatValue();
             if (max <= min) {
                 max = min + 1f;
             }
-            float step = (sl.step() != null && sl.step() > 0) ? sl.step().floatValue() : 0f;
+            Double slStep = sl.stepOrNull();
+            float step = (slStep != null && slStep > 0) ? slStep.floatValue() : 0f;
 
-            float initialFloat = sl.value() != null ? sl.value().floatValue() : min;
-            if (ow.inputValues.containsKey(sl.id())) {
+            float initialFloat = sl.value().floatValue();
+            String savedVal = ow.inputValues.get(sl.id());
+            if (savedVal != null) {
                 try {
-                    initialFloat = Float.parseFloat(ow.inputValues.get(sl.id()));
+                    initialFloat = Float.parseFloat(savedVal);
                 } catch (NumberFormatException ignored) {}
             }
             initialFloat = Math.max(min, Math.min(max, initialFloat));
@@ -579,10 +595,11 @@ public final class CustomWindowManager {
             String initialStr = formatSliderValue(initialFloat, step);
             ow.inputValues.put(sl.id(), initialStr);
 
-            boolean showVal = Boolean.TRUE.equals(sl.showValue());
+            boolean showVal = Boolean.TRUE.equals(sl.showValueOrNull());
             TextView tvHeader = new TextView(ctx);
             tvHeader.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge);
-            String baseLabel = sl.label() != null ? sl.label() : "";
+            String slLabel = sl.labelOrNull();
+            String baseLabel = slLabel != null ? slLabel : "";
             tvHeader.setText(showVal ? (baseLabel + (baseLabel.isEmpty() ? "" : ": ") + initialStr) : baseLabel);
             if (!baseLabel.isEmpty() || showVal) {
                 wrap.addView(tvHeader);
@@ -596,7 +613,8 @@ public final class CustomWindowManager {
             }
             slider.setValue(initialFloat);
 
-            V1SharedUiTrigger trigger = sl.trigger() != null ? sl.trigger() : V1SharedUiTrigger.CHANGE;
+            V1SharedUiTrigger rawTrigger = sl.triggerOrNull();
+            V1SharedUiTrigger trigger = rawTrigger != null ? rawTrigger : V1SharedUiTrigger.CHANGE;
             slider.addOnChangeListener((s, value, fromUser) -> {
                 String formatted = formatSliderValue(value, step);
                 ow.inputValues.put(sl.id(), formatted);
@@ -632,20 +650,22 @@ public final class CustomWindowManager {
 
             String initial = ow.inputValues.containsKey(colorNode.id())
                     ? ow.inputValues.get(colorNode.id())
-                    : (colorNode.value() != null ? colorNode.value() : "#FFFFFF");
+                    : colorNode.value();
             ow.inputValues.put(colorNode.id(), initial);
             circle.setColor(parseColorSafe(initial));
             swatch.setBackground(circle);
 
             TextInputLayout til = new TextInputLayout(ctx);
             til.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            til.setHint(colorNode.label() != null ? colorNode.label() : "Color (#RRGGBB)");
+            String label = colorNode.labelOrNull();
+            til.setHint(label != null ? label : "Color (#RRGGBB)");
 
             TextInputEditText et = new TextInputEditText(til.getContext());
             et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             et.setText(initial);
 
-            V1SharedUiTrigger trigger = colorNode.trigger() != null ? colorNode.trigger() : V1SharedUiTrigger.CHANGE;
+            V1SharedUiTrigger rawTrigger = colorNode.triggerOrNull();
+            V1SharedUiTrigger trigger = rawTrigger != null ? rawTrigger : V1SharedUiTrigger.CHANGE;
             et.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
@@ -674,11 +694,12 @@ public final class CustomWindowManager {
             sw.setText(toggle.label());
             boolean initial = ow.inputValues.containsKey(toggle.id())
                     ? Boolean.parseBoolean(ow.inputValues.get(toggle.id()))
-                    : Boolean.TRUE.equals(toggle.value());
+                    : toggle.value();
             ow.inputValues.put(toggle.id(), String.valueOf(initial));
             sw.setChecked(initial);
 
-            V1SharedUiTrigger trigger = toggle.trigger() != null ? toggle.trigger() : V1SharedUiTrigger.CHANGE;
+            V1SharedUiTrigger rawTrigger = toggle.triggerOrNull();
+            V1SharedUiTrigger trigger = rawTrigger != null ? rawTrigger : V1SharedUiTrigger.CHANGE;
             sw.setOnCheckedChangeListener((btn, isChecked) -> {
                 String val = String.valueOf(isChecked);
                 ow.inputValues.put(toggle.id(), val);
@@ -688,9 +709,10 @@ public final class CustomWindowManager {
             });
             wrap.addView(sw);
 
-            if (toggle.description() != null && !toggle.description().isEmpty()) {
+            String description = toggle.descriptionOrNull();
+            if (description != null && !description.isEmpty()) {
                 TextView desc = new TextView(ctx);
-                desc.setText(toggle.description());
+                desc.setText(description);
                 desc.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
                 desc.setTextColor(MaterialColors.getColor(
                         ctx, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY));
@@ -702,20 +724,32 @@ public final class CustomWindowManager {
         if (node instanceof V1SharedUiSelect sel) {
             List<String> labels = new ArrayList<>();
             List<String> values = new ArrayList<>();
-            if (sel.options() != null) {
-                for (V1SharedUiSelectOption opt : sel.options()) {
-                    labels.add(opt.label());
-                    values.add(opt.value());
-                }
+            for (V1SharedUiSelectOption opt : sel.options()) {
+                labels.add(opt.label());
+                values.add(opt.value());
             }
-            String initial = ow.inputValues.containsKey(sel.id()) ? ow.inputValues.get(sel.id()) : sel.value();
-            return buildDropdown(ctx, sel.label(), labels, values, initial, sel.id(), sel.trigger(), profile.profileId, windowId, ow);
+            String selValue = sel.valueOrNull();
+            String initial = ow.inputValues.containsKey(sel.id())
+                    ? ow.inputValues.get(sel.id())
+                    : (selValue != null ? selValue : "");
+            return buildDropdown(
+                    ctx,
+                    sel.labelOrNull(),
+                    labels,
+                    values,
+                    initial,
+                    sel.id(),
+                    sel.triggerOrNull(),
+                    profile.profileId,
+                    windowId,
+                    ow
+            );
         }
 
         if (node instanceof V1SharedUiUserselect usel) {
             List<String> labels = new ArrayList<>();
             List<String> values = new ArrayList<>();
-            if (Boolean.TRUE.equals(usel.allowNone())) {
+            if (Boolean.TRUE.equals(usel.allowNoneOrNull())) {
                 labels.add("None");
                 values.add("");
             }
@@ -723,20 +757,33 @@ public final class CustomWindowManager {
                 labels.add(u.name());
                 values.add(u.id().toString());
             }
+            UserId selectedUser = usel.valueOrNull();
             String initial = ow.inputValues.containsKey(usel.id())
                     ? ow.inputValues.get(usel.id())
-                    : (usel.value() != null ? usel.value().toString() : "");
-            return buildDropdown(ctx, usel.label(), labels, values, initial, usel.id(), usel.trigger(), profile.profileId, windowId, ow);
+                    : (selectedUser != null ? selectedUser.toString() : "");
+            return buildDropdown(
+                    ctx,
+                    usel.labelOrNull(),
+                    labels,
+                    values,
+                    initial,
+                    usel.id(),
+                    usel.triggerOrNull(),
+                    profile.profileId,
+                    windowId,
+                    ow
+            );
         }
 
         if (node instanceof V1SharedUiRoomselect rsel) {
             List<String> labels = new ArrayList<>();
             List<String> values = new ArrayList<>();
-            if (Boolean.TRUE.equals(rsel.allowNone())) {
+            if (Boolean.TRUE.equals(rsel.allowNoneOrNull())) {
                 labels.add("None");
                 values.add("");
             }
-            String filter = rsel.roomType() != null ? String.valueOf(rsel.roomType()) : "any";
+            Object rawRoomType = rsel.roomTypeOrNull();
+            String filter = rawRoomType != null ? String.valueOf(rawRoomType) : "any";
             for (V1SharedRoom r : state.rooms) {
                 boolean matches = "any".equalsIgnoreCase(filter)
                         || ("text".equalsIgnoreCase(filter) && r.type() == V1SharedRoomType.TEXT)
@@ -746,15 +793,35 @@ public final class CustomWindowManager {
                     values.add(r.id().toString());
                 }
             }
+            RoomId selectedRoom = rsel.valueOrNull();
             String initial = ow.inputValues.containsKey(rsel.id())
                     ? ow.inputValues.get(rsel.id())
-                    : (rsel.value() != null ? rsel.value().toString() : "");
-            return buildDropdown(ctx, rsel.label(), labels, values, initial, rsel.id(), rsel.trigger(), profile.profileId, windowId, ow);
+                    : (selectedRoom != null ? selectedRoom.toString() : "");
+            return buildDropdown(
+                    ctx,
+                    rsel.labelOrNull(),
+                    labels,
+                    values,
+                    initial,
+                    rsel.id(),
+                    rsel.triggerOrNull(),
+                    profile.profileId,
+                    windowId,
+                    ow
+            );
         }
 
         if (node instanceof V1SharedUiButtonNode btnNode) {
             return createStyledButton(
-                    ctx, btnNode.label(), btnNode.style(), btnNode.id(), btnNode.closeWindow(), profile.profileId, windowId, ow);
+                    ctx,
+                    btnNode.label(),
+                    btnNode.styleOrNull(),
+                    btnNode.id(),
+                    btnNode.closeWindowOrNull(),
+                    profile.profileId,
+                    windowId,
+                    ow
+            );
         }
 
         return null;

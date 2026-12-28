@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -38,6 +39,7 @@ public final class ProfileStore {
         return out;
     }
 
+    @Nullable
     public synchronized Profile getActive() {
         String rawActive = prefs.getString(KEY_ACTIVE, null);
         ProfileId activeId = null;

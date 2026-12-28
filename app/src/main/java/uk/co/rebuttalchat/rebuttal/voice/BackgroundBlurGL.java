@@ -6,6 +6,7 @@ import android.graphics.Matrix;
 import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.google.mlkit.vision.common.InputImage;
@@ -287,14 +288,18 @@ public final class BackgroundBlurGL implements VideoProcessor {
             tinyBuf = tex.cropAndScale(0, 0, srcW, srcH, scaledSrcW, scaledSrcH);
             if (tinyBuf instanceof VideoFrame.TextureBuffer tinyTex) {
                 tinyI420 = yuvConverter.convert(tinyTex);
-            } else {
+            } else if (tinyBuf != null) {
                 tinyI420 = tinyBuf.toI420();
             }
             if (tinyI420 != null) {
                 ensureWorkBitmaps(workW, workH);
-                tinyI420ToRotatedArgb(tinyI420, scaledSrcW, scaledSrcH, rotation, workUprightPixels, workW, workH);
-                workUprightBitmap.setPixels(workUprightPixels, 0, workW, 0, 0, workW, workH);
-                scheduleAsyncSegmentation(workUprightBitmap);
+                int[] pixels = workUprightPixels;
+                Bitmap uprightBmp = workUprightBitmap;
+                if (pixels != null && uprightBmp != null) {
+                    tinyI420ToRotatedArgb(tinyI420, scaledSrcW, scaledSrcH, rotation, pixels, workW, workH);
+                    uprightBmp.setPixels(pixels, 0, workW, 0, 0, workW, workH);
+                    scheduleAsyncSegmentation(uprightBmp);
+                }
             }
         } catch (RuntimeException ignored) {
         } finally {
@@ -314,86 +319,99 @@ public final class BackgroundBlurGL implements VideoProcessor {
         try {
             ensureGlResources(outW, outH);
 
-            if (maskDirty && pendingMaskBytes != null && pendingMaskW > 0 && pendingMaskH > 0) {
-                uploadMaskTexture(pendingMaskBytes, pendingMaskW, pendingMaskH);
+            byte[] maskBytes = pendingMaskBytes;
+            if (maskDirty && maskBytes != null && pendingMaskW > 0 && pendingMaskH > 0) {
+                uploadMaskTexture(maskBytes, pendingMaskW, pendingMaskH);
                 maskDirty = false;
             }
             if (uploadedMaskW <= 0 || uploadedMaskH <= 0) {
                 return null;
             }
 
+            GlTextureFrameBuffer upright = uprightFbo;
+            GlTextureFrameBuffer blurA = blurFboA;
+            GlTextureFrameBuffer blurB = blurFboB;
+            GlShader oesShader = oesCopyShader;
+            GlShader copyShader = copy2dShader;
+            GlShader blur = blurShader;
+            GlShader composite = compositeShader;
             targetOutputFbo = useSecondOutputFbo ? outputFboB : outputFboA;
+            if (upright == null || blurA == null || blurB == null || targetOutputFbo == null
+                    || oesShader == null || copyShader == null || blur == null || composite == null) {
+                return null;
+            }
             useSecondOutputFbo = !useSecondOutputFbo;
+
             Matrix renderMatrix = new Matrix(tex.getTransformMatrix());
             renderMatrix.preTranslate(0.5f, 0.5f);
             renderMatrix.preRotate(rotation);
             renderMatrix.preTranslate(-0.5f, -0.5f);
             float[] glTexMatrix = RendererCommon.convertMatrixFromAndroidGraphicsMatrix(renderMatrix);
 
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, uprightFbo.getFrameBufferId());
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, upright.getFrameBufferId());
             GLES20.glViewport(0, 0, outW, outH);
             if (tex.getType() == VideoFrame.TextureBuffer.Type.OES) {
-                oesCopyShader.useProgram();
-                GLES20.glUniformMatrix4fv(oesCopyShader.getUniformLocation("uTexMatrix"), 1, false, glTexMatrix, 0);
+                oesShader.useProgram();
+                GLES20.glUniformMatrix4fv(oesShader.getUniformLocation("uTexMatrix"), 1, false, glTexMatrix, 0);
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
                 GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex.getTextureId());
-                drawQuad(oesCopyShader);
+                drawQuad(oesShader);
                 GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0);
             } else {
-                copy2dShader.useProgram();
-                GLES20.glUniformMatrix4fv(copy2dShader.getUniformLocation("uTexMatrix"), 1, false, glTexMatrix, 0);
+                copyShader.useProgram();
+                GLES20.glUniformMatrix4fv(copyShader.getUniformLocation("uTexMatrix"), 1, false, glTexMatrix, 0);
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex.getTextureId());
-                drawQuad(copy2dShader);
+                drawQuad(copyShader);
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
             }
-            int smallW = blurFboA.getWidth();
-            int smallH = blurFboA.getHeight();
+            int smallW = blurA.getWidth();
+            int smallH = blurA.getHeight();
             // Downsample
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, blurFboA.getFrameBufferId());
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, blurA.getFrameBufferId());
             GLES20.glViewport(0, 0, smallW, smallH);
-            copy2dShader.useProgram();
-            GLES20.glUniformMatrix4fv(copy2dShader.getUniformLocation("uTexMatrix"), 1, false, IDENTITY_MATRIX, 0);
+            copyShader.useProgram();
+            GLES20.glUniformMatrix4fv(copyShader.getUniformLocation("uTexMatrix"), 1, false, IDENTITY_MATRIX, 0);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, uprightFbo.getTextureId());
-            drawQuad(copy2dShader);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, upright.getTextureId());
+            drawQuad(copyShader);
             // Horz Blur
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, blurFboB.getFrameBufferId());
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, blurB.getFrameBufferId());
             GLES20.glViewport(0, 0, smallW, smallH);
-            blurShader.useProgram();
-            GLES20.glUniformMatrix4fv(blurShader.getUniformLocation("uTexMatrix"), 1, false, IDENTITY_MATRIX, 0);
-            GLES20.glUniform2f(blurShader.getUniformLocation("uStep"), 1.5f / smallW, 0f);
+            blur.useProgram();
+            GLES20.glUniformMatrix4fv(blur.getUniformLocation("uTexMatrix"), 1, false, IDENTITY_MATRIX, 0);
+            GLES20.glUniform2f(blur.getUniformLocation("uStep"), 1.5f / smallW, 0f);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurFboA.getTextureId());
-            drawQuad(blurShader);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurA.getTextureId());
+            drawQuad(blur);
             // Vert Blur
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, blurFboA.getFrameBufferId());
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, blurA.getFrameBufferId());
             GLES20.glViewport(0, 0, smallW, smallH);
-            blurShader.useProgram();
-            GLES20.glUniformMatrix4fv(blurShader.getUniformLocation("uTexMatrix"), 1, false, IDENTITY_MATRIX, 0);
-            GLES20.glUniform2f(blurShader.getUniformLocation("uStep"), 0f, 1.5f / smallH);
+            blur.useProgram();
+            GLES20.glUniformMatrix4fv(blur.getUniformLocation("uTexMatrix"), 1, false, IDENTITY_MATRIX, 0);
+            GLES20.glUniform2f(blur.getUniformLocation("uStep"), 0f, 1.5f / smallH);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurFboB.getTextureId());
-            drawQuad(blurShader);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurB.getTextureId());
+            drawQuad(blur);
             // Composite blur over
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, targetOutputFbo.getFrameBufferId());
             GLES20.glViewport(0, 0, outW, outH);
-            compositeShader.useProgram();
-            GLES20.glUniformMatrix4fv(compositeShader.getUniformLocation("uTexMatrix"), 1, false, IDENTITY_MATRIX, 0);
+            composite.useProgram();
+            GLES20.glUniformMatrix4fv(composite.getUniformLocation("uTexMatrix"), 1, false, IDENTITY_MATRIX, 0);
 
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, uprightFbo.getTextureId());
-            GLES20.glUniform1i(compositeShader.getUniformLocation("sSharp"), 0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, upright.getTextureId());
+            GLES20.glUniform1i(composite.getUniformLocation("sSharp"), 0);
 
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurFboA.getTextureId());
-            GLES20.glUniform1i(compositeShader.getUniformLocation("sBlur"), 1);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, blurA.getTextureId());
+            GLES20.glUniform1i(composite.getUniformLocation("sBlur"), 1);
 
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTextureId);
-            GLES20.glUniform1i(compositeShader.getUniformLocation("sMask"), 2);
+            GLES20.glUniform1i(composite.getUniformLocation("sMask"), 2);
 
-            drawQuad(compositeShader);
+            drawQuad(composite);
 
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
@@ -450,28 +468,37 @@ public final class BackgroundBlurGL implements VideoProcessor {
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
         }
-        if (uprightFbo == null) {
-            uprightFbo = new GlTextureFrameBuffer(GLES20.GL_RGBA);
-            blurFboA = new GlTextureFrameBuffer(GLES20.GL_RGBA);
-            blurFboB = new GlTextureFrameBuffer(GLES20.GL_RGBA);
-            outputFboA = new GlTextureFrameBuffer(GLES20.GL_RGBA);
-            outputFboB = new GlTextureFrameBuffer(GLES20.GL_RGBA);
+        GlTextureFrameBuffer upright = uprightFbo;
+        GlTextureFrameBuffer blurA = blurFboA;
+        GlTextureFrameBuffer blurB = blurFboB;
+        GlTextureFrameBuffer outA = outputFboA;
+        GlTextureFrameBuffer outB = outputFboB;
+        if (upright == null || blurA == null || blurB == null || outA == null || outB == null) {
+            upright = new GlTextureFrameBuffer(GLES20.GL_RGBA);
+            blurA = new GlTextureFrameBuffer(GLES20.GL_RGBA);
+            blurB = new GlTextureFrameBuffer(GLES20.GL_RGBA);
+            outA = new GlTextureFrameBuffer(GLES20.GL_RGBA);
+            outB = new GlTextureFrameBuffer(GLES20.GL_RGBA);
+            uprightFbo = upright;
+            blurFboA = blurA;
+            blurFboB = blurB;
+            outputFboA = outA;
+            outputFboB = outB;
         }
 
-        if (uprightFbo.getWidth() != outW || uprightFbo.getHeight() != outH) {
-            uprightFbo.setSize(outW, outH);
-            outputFboA.setSize(outW, outH);
-            outputFboB.setSize(outW, outH);
+        if (upright.getWidth() != outW || upright.getHeight() != outH) {
+            upright.setSize(outW, outH);
+            outA.setSize(outW, outH);
+            outB.setSize(outW, outH);
             int longSide = Math.max(outW, outH);
             float scale = longSide > MAX_BLUR_DIMENSION
                     ? (float) MAX_BLUR_DIMENSION / longSide
                     : 1f;
             int smallW = Math.max(16, Math.round(outW * scale));
             int smallH = Math.max(16, Math.round(outH * scale));
-            blurFboA.setSize(smallW, smallH);
-            blurFboB.setSize(smallW, smallH);
+            blurA.setSize(smallW, smallH);
+            blurB.setSize(smallW, smallH);
         }
-
     }
 
     private void uploadMaskTexture(byte[] maskBytes, int mw, int mh) {
@@ -510,12 +537,18 @@ public final class BackgroundBlurGL implements VideoProcessor {
         }
     }
 
-    private void scheduleAsyncSegmentation(Bitmap srcBitmap) {
+    private void scheduleAsyncSegmentation(@NonNull Bitmap srcBitmap) {
         if (released || !mlBusy.compareAndSet(false, true)) {
             return;
         }
-        mlInputCanvas.drawBitmap(srcBitmap, 0f, 0f, null);
-        final InputImage image = InputImage.fromBitmap(mlInputBitmap, 0);
+        Canvas canvas = mlInputCanvas;
+        Bitmap inputBmp = mlInputBitmap;
+        if (canvas == null || inputBmp == null) {
+            mlBusy.set(false);
+            return;
+        }
+        canvas.drawBitmap(srcBitmap, 0f, 0f, null);
+        final InputImage image = InputImage.fromBitmap(inputBmp, 0);
         mlExecutor.execute(() -> {
             if (released) {
                 mlBusy.set(false);

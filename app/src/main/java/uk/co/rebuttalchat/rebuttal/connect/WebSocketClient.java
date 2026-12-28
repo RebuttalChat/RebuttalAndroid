@@ -1,8 +1,10 @@
 package uk.co.rebuttalchat.rebuttal.connect;
 
 import android.net.Uri;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import org.json.JSONObject;
 
@@ -75,7 +77,6 @@ public final class WebSocketClient {
 
                 @Override
                 public void onClosing(@NonNull WebSocket webSocket, int code, @NonNull String reason) {
-                    webSocket.close(code, reason);
                     notifyDisconnected(webSocket, code, reason);
                 }
 
@@ -104,7 +105,7 @@ public final class WebSocketClient {
 
     }
 
-    public void submitLogin(String email, String password) {
+    public void submitLogin(@NonNull String email, @NonNull String password) {
         lastAuthAttempt = () -> {
             V0CtsLogin pkt = V0CtsLogin.builder(
                     password,
@@ -152,6 +153,7 @@ public final class WebSocketClient {
     public void close() {
         WebSocket old = socketRef.getAndSet(null);
         if (old != null) {
+            Log.w("RebuttalConn", "WebSocketClient.close() called!", new Exception("close() caller stacktrace"));
             old.close(1000, "Client closing");
         }
     }
@@ -162,7 +164,6 @@ public final class WebSocketClient {
             old.cancel();
         }
     }
-
 
     private void handleIncoming(String raw) {
         try {
@@ -181,7 +182,12 @@ public final class WebSocketClient {
                     profile.serverMotd = conn.message();
                     profile.serverIconUrl = safeIcon;
                     store.save(profile);
-                    listener.onConnectedV0(conn.name(), conn.message(), safeIcon, conn.protocols());
+                    listener.onConnectedV0(
+                            conn.name(),
+                            conn.message(),
+                            safeIcon != null ? safeIcon : "",
+                            conn.protocols()
+                    );
                 } else if (pkt instanceof V0StcLoginChallenge challenge) {
                     switchedToV1 = false;
                     switch (challenge.reason()) {
@@ -195,7 +201,7 @@ public final class WebSocketClient {
                         case TWO_FACTOR_REQUIRED -> {
                             profile.authState = Profile.AuthState.TWO_FACTOR_REQUIRED;
                             store.save(profile);
-                            listener.onTwoFactorRequired(challenge.message());
+                            listener.onTwoFactorRequired(challenge.requireMessage());
                         }
                     }
                 } else if (pkt instanceof V0StcRefreshNow) {
@@ -227,10 +233,12 @@ public final class WebSocketClient {
                 listener.onV1Packet(pkt);
             }
         } catch (Exception e) {
+            Log.e("RebuttalConn", "Protocol error on RX: " + raw, e);
             listener.onServerError("Protocol error: " + e.getMessage());
         }
     }
 
+    @Nullable
     private String validateIconUrl(String rawIcon) {
         if (rawIcon == null || rawIcon.isEmpty()) {
             return null;

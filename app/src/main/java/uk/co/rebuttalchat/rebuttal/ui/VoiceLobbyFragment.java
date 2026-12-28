@@ -314,7 +314,9 @@ public final class VoiceLobbyFragment extends Fragment
         List<ParticipantTile.Item> tiles = new ArrayList<>();
         V1SharedUser meUser = state.myUserId != null ? state.findUser(state.myUserId) : null;
         String myName = meUser != null ? meUser.name() : getString(R.string.you);
-        String myAvatar = meUser != null ? ProfileCache.resolveServerUrl(profile, meUser.avatar()) : null;
+        String myAvatar = (meUser != null && profile != null)
+                ? ProfileCache.resolveServerUrl(profile, meUser.avatarOrNull())
+                : null;
         String myBadge = serverMutedSelf ? getString(R.string.server_muted)
                 : (voiceManager.isLocalMicEnabled() ? getString(R.string.mic_on) : getString(R.string.muted));
         VideoTrack myVideo = camOn ? voiceManager.getLocalVideoTrack() : null;
@@ -340,8 +342,8 @@ public final class VoiceLobbyFragment extends Fragment
             }
             V1SharedUser user = state.findUserByPeer(peerId);
             String name = user != null ? user.name() : getString(R.string.peer);
-            String avatar = user != null ? ProfileCache.resolveServerUrl(profile, user.avatar()) : null;
-            boolean serverMuted = user != null && Boolean.TRUE.equals(user.suppress());
+            String avatar = (user != null && profile != null) ? ProfileCache.resolveServerUrl(profile, user.avatarOrNull()) : null;
+            boolean serverMuted = user != null && user.suppress();
             PeerMediaState pms = voiceManager.getPeerMediaState(peerId);
             boolean talking = pms != null && pms.talking && !serverMuted;
             boolean micEnabled = pms != null && pms.audio && !serverMuted;
@@ -395,14 +397,15 @@ public final class VoiceLobbyFragment extends Fragment
             binding.tvVoiceEmpty.setVisibility(View.VISIBLE);
             return;
         }
-        List<PeerId> peers = room.peers() != null ? room.peers() : List.of();
+        List<PeerId> peers = room.peers();
         Map<String, LobbyEntryBuilder> grouped = new LinkedHashMap<>();
         for (PeerId peerId : peers) {
             V1SharedUser user = state.findUserByPeer(peerId);
             String key = user != null ? user.id().toString() : peerId.toString();
             String baseName = user != null ? user.name() : getString(R.string.unknown_user);
-            String rawAvatar = user != null ? user.avatar() : null;
-            String resolvedAvatar = ProfileCache.resolveServerUrl(profile, rawAvatar);
+            String resolvedAvatar = (user != null && profile != null)
+                    ? ProfileCache.resolveServerUrl(profile, user.avatarOrNull())
+                    : null;
             PeerMediaState pms = voiceManager.getPeerMediaState(peerId);
             boolean talking = pms != null && pms.talking;
             boolean webcam = pms != null && pms.webcam;

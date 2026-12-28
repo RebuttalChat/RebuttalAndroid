@@ -14,7 +14,6 @@ import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
-import androidx.lifecycle.Lifecycle;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.bumptech.glide.Glide;
@@ -256,8 +255,8 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             );
         }
         ProfileId pid = activeProfile.profileId;
-        onSessionEvent(new SessionEvent.PhaseChanged(pid, repo.getPhase(), repo.getLastStatusDetail()));
-        onSessionEvent(new SessionEvent.StateUpdated(pid, repo.getSessionState()));
+        onSessionEvent(new SessionEvent.PhaseChanged(pid, repo.getPhase(pid), repo.getLastStatusDetail(pid)));
+        onSessionEvent(new SessionEvent.StateUpdated(pid, repo.getSessionState(pid)));
     }
 
     @Override
@@ -424,7 +423,8 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
 
     private void showPostLoginState() {
         binding.scrollPreLogin.setVisibility(View.GONE);
-        boolean hasSelectedRoom = repo.getSessionState().viewingRoomId != null;
+        boolean hasSelectedRoom = activeProfile != null
+                && repo.getSessionState(activeProfile.profileId).viewingRoomId != null;
         binding.emptyCenterPlaceholder.setVisibility(hasSelectedRoom ? View.GONE : View.VISIBLE);
         binding.roomFragmentContainer.setVisibility(hasSelectedRoom ? View.VISIBLE : View.GONE);
     }
@@ -501,7 +501,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         NotificationHelper.clearRoomNotification(this, activeProfile, room.id());
         SessionState st = repo.getSessionState(boundProfileId);
         binding.topAppBar.setTitle(st != null ? st.resolveRoomName(room) : room.name());
-        repo.setViewingRoom(boundProfileId, room.id());
         binding.emptyCenterPlaceholder.setVisibility(View.GONE);
         binding.roomFragmentContainer.setVisibility(View.VISIBLE);
         binding.drawerLayout.closeDrawer(GravityCompat.START);
@@ -551,7 +550,10 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                     String headerTitle = profile.serverName != null ? profile.serverName : profile.authority;
                     binding.topAppBar.setTitle(headerTitle);
                     refreshOpenWindowsList();
-                    repo.switchProfile(profile);
+                    ProfileId pid = profile.profileId;
+                    repo.ensureConnected(profile);
+                    onSessionEvent(new SessionEvent.PhaseChanged(pid, repo.getPhase(pid), repo.getLastStatusDetail(pid)));
+                    onSessionEvent(new SessionEvent.StateUpdated(pid, repo.getSessionState(pid)));
                 }
 
                 @Override
@@ -692,6 +694,9 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         if (activeProfile != null && activeProfile.profileId.equals(target.profileId)) {
             return;
         }
+        if (activeProfile != null) {
+            repo.setViewingRoom(activeProfile.profileId, null);
+        }
         displayedProfileId = null;
         displayedRoomId = null;
         AppViewportState.getInstance().clearSurface(viewportSurfaceKey);
@@ -711,9 +716,14 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         roomAdapter.submitList(List.of());
         privateRoomAdapter.submitList(List.of());
         userAdapter.submitList(List.of());
-        repo.switchProfile(target);
+
+        ProfileId pid = target.profileId;
+        repo.ensureConnected(target);
+        onSessionEvent(new SessionEvent.PhaseChanged(pid, repo.getPhase(pid), repo.getLastStatusDetail(pid)));
+        onSessionEvent(new SessionEvent.StateUpdated(pid, repo.getSessionState(pid)));
         ensureAnyRoomSelected();
     }
+
 
     private void switchToRoom(@Nullable RoomId targetRoomId) {
         if (targetRoomId == null || activeProfile == null) {

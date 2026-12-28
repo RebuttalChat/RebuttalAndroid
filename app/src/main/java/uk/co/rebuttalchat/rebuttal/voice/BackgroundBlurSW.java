@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.google.mlkit.vision.common.InputImage;
@@ -104,10 +105,6 @@ public final class BackgroundBlurSW implements VideoProcessor {
         this.blurEnabled = enabled;
     }
 
-    public boolean isBlurEnabled() {
-        return blurEnabled;
-    }
-
     @Override
     public void setSink(@Nullable VideoSink sink) {
         this.sink = sink;
@@ -143,7 +140,7 @@ public final class BackgroundBlurSW implements VideoProcessor {
     }
 
     @Nullable
-    private VideoFrame processFrame(VideoFrame frame) {
+    private VideoFrame processFrame(@NonNull VideoFrame frame) {
         VideoFrame.Buffer buffer = frame.getBuffer();
         int srcW = buffer.getWidth();
         int srcH = buffer.getHeight();
@@ -167,16 +164,37 @@ public final class BackgroundBlurSW implements VideoProcessor {
         VideoFrame.I420Buffer fullI420 = null;
         try {
             tinyScaledBuf = buffer.cropAndScale(0, 0, srcW, srcH, scaledSrcW, scaledSrcH);
+            if (tinyScaledBuf == null) {
+                return null;
+            }
             tinyI420 = toI420Fast(tinyScaledBuf);
             if (tinyI420 == null) {
                 return null;
             }
 
             ensureWorkingBitmaps(workW, workH);
-            tinyI420ToRotatedArgb(tinyI420, scaledSrcW, scaledSrcH, rotation, workUprightPixels, workW, workH);
-            workUprightBitmap.setPixels(workUprightPixels, 0, workW, 0, 0, workW, workH);
+            Bitmap uprightBmp = workUprightBitmap;
+            int[] uprightPix = workUprightPixels;
+            Bitmap smallBmp = smallBitmap;
+            Canvas smallCvs = smallCanvas;
+            int[] smallPix = smallPixels;
+            int[] scratchPix = blurScratchPixels;
+            Bitmap blurredBmp = workBlurredBitmap;
+            Canvas blurredCvs = workBlurredCanvas;
+            int[] blurredPix = workBlurredPixels;
+            byte[] blurredY = workBlurredY;
+            byte[] blurredU = workBlurredU;
+            byte[] blurredV = workBlurredV;
+            if (uprightBmp == null || uprightPix == null || smallBmp == null || smallCvs == null
+                    || smallPix == null || scratchPix == null || blurredBmp == null || blurredCvs == null
+                    || blurredPix == null || blurredY == null || blurredU == null || blurredV == null) {
+                return null;
+            }
 
-            scheduleAsyncSegmentation(workUprightBitmap, workW, workH);
+            tinyI420ToRotatedArgb(tinyI420, scaledSrcW, scaledSrcH, rotation, uprightPix, workW, workH);
+            uprightBmp.setPixels(uprightPix, 0, workW, 0, 0, workW, workH);
+
+            scheduleAsyncSegmentation(uprightBmp, workW, workH);
 
             float[] maskArr = cachedMask;
             int maskW = cachedMaskW;
@@ -185,16 +203,16 @@ public final class BackgroundBlurSW implements VideoProcessor {
                 return null;
             }
 
-            int smallW = smallBitmap.getWidth();
-            int smallH = smallBitmap.getHeight();
-            smallCanvas.drawBitmap(workUprightBitmap, null, new Rect(0, 0, smallW, smallH), paint);
-            smallBitmap.getPixels(smallPixels, 0, smallW, 0, 0, smallW, smallH);
-            boxBlur(smallPixels, blurScratchPixels, smallW, smallH);
-            smallBitmap.setPixels(smallPixels, 0, smallW, 0, 0, smallW, smallH);
+            int smallW = smallBmp.getWidth();
+            int smallH = smallBmp.getHeight();
+            smallCvs.drawBitmap(uprightBmp, null, new Rect(0, 0, smallW, smallH), paint);
+            smallBmp.getPixels(smallPix, 0, smallW, 0, 0, smallW, smallH);
+            boxBlur(smallPix, scratchPix, smallW, smallH);
+            smallBmp.setPixels(smallPix, 0, smallW, 0, 0, smallW, smallH);
 
-            workBlurredCanvas.drawBitmap(smallBitmap, null, new Rect(0, 0, workW, workH), paint);
-            workBlurredBitmap.getPixels(workBlurredPixels, 0, workW, 0, 0, workW, workH);
-            argbArrayToYuvArrays(workBlurredPixels, workBlurredY, workBlurredU, workBlurredV, workW, workH);
+            blurredCvs.drawBitmap(smallBmp, null, new Rect(0, 0, workW, workH), paint);
+            blurredBmp.getPixels(blurredPix, 0, workW, 0, 0, workW, workH);
+            argbArrayToYuvArrays(blurredPix, blurredY, blurredU, blurredV, workW, workH);
 
             fullI420 = toI420Fast(buffer);
             if (fullI420 == null) {
@@ -204,7 +222,7 @@ public final class BackgroundBlurSW implements VideoProcessor {
             JavaI420Buffer outI420 = JavaI420Buffer.allocate(outW, outH);
             compositeBulkI420(
                     fullI420, srcW, srcH, rotation,
-                    workBlurredY, workBlurredU, workBlurredV, workW, workH,
+                    blurredY, blurredU, blurredV, workW, workH,
                     maskArr, maskW, maskH,
                     outI420, outW, outH
             );
@@ -225,19 +243,24 @@ public final class BackgroundBlurSW implements VideoProcessor {
     }
 
     @Nullable
-    private VideoFrame.I420Buffer toI420Fast(VideoFrame.Buffer buf) {
+    private VideoFrame.I420Buffer toI420Fast(@NonNull VideoFrame.Buffer buf) {
         if (buf instanceof VideoFrame.TextureBuffer tex) {
             return yuvConverter.convert(tex);
         }
         return buf.toI420();
     }
 
-    private void scheduleAsyncSegmentation(Bitmap srcBitmap, int w, int h) {
+    private void scheduleAsyncSegmentation(@NonNull Bitmap srcBitmap, int w, int h) {
         if (released || !mlBusy.compareAndSet(false, true)) {
             return;
         }
-        mlInputCanvas.drawBitmap(srcBitmap, 0f, 0f, null);
+        Canvas inputCvs = mlInputCanvas;
         Bitmap snapshot = mlInputBitmap;
+        if (inputCvs == null || snapshot == null) {
+            mlBusy.set(false);
+            return;
+        }
+        inputCvs.drawBitmap(srcBitmap, 0f, 0f, null);
         mlExecutor.execute(() -> {
             if (released) {
                 mlBusy.set(false);

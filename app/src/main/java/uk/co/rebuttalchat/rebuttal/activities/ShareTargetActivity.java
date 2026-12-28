@@ -139,7 +139,14 @@ public final class ShareTargetActivity extends BaseThemedActivity implements Ses
         List<CachedRoom> textRooms = new ArrayList<>();
         for (V1SharedRoom r : all) {
             if (r.type() == V1SharedRoomType.TEXT) {
-                textRooms.add(new CachedRoom(r.id(), r.name(), r.type(), r.position(), r.owner(), r.members()));
+                textRooms.add(new CachedRoom(
+                        r.id(),
+                        r.name(),
+                        r.type(),
+                        r.position(),
+                        r.ownerOrNull(),
+                        r.members()
+                ));
             }
         }
         return textRooms;

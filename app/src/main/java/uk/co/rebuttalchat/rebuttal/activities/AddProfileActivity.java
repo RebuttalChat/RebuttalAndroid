@@ -102,7 +102,7 @@ public class AddProfileActivity extends BaseThemedActivity {
         SessionRepository repo = SessionRepository.getInstance(this);
         repo.getProfileStore().saveAndActivate(profile);
         RebuttalConnectionService.start(this);
-        repo.switchProfile(profile);
+        repo.ensureConnected(profile);
 
         Intent intent = new Intent(this, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);

@@ -29,6 +29,7 @@ public final class Profile {
     public AuthState authState;
     public String pinnedCertSha256;
     public boolean startInSignUp;
+    @Nullable
     public String pendingInviteCode;
     public String serverName;
     public String serverMotd;

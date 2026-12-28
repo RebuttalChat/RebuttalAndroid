@@ -315,7 +315,7 @@ public final class AccountSettingsActivity extends BaseThemedActivity
             initializedNameField = true;
         }
 
-        String avatarPath = me != null ? me.avatar() : null;
+        String avatarPath = me != null ? me.avatarOrNull() : null;
         String avatarUrl = ProfileCache.resolveServerUrl(profile, avatarPath);
         if (avatarUrl != null) {
             Glide.with(this)
@@ -451,8 +451,9 @@ public final class AccountSettingsActivity extends BaseThemedActivity
                     new LinearLayout.LayoutParams(thumbSizePx, thumbSizePx);
             thumb.setLayoutParams(thumbLp);
 
-            String previewPath = (up.thumbnail() != null && !up.thumbnail().isEmpty())
-                    ? up.thumbnail()
+            String thumbnail = up.thumbnailOrNull();
+            String previewPath = (thumbnail != null && !thumbnail.isEmpty())
+                    ? thumbnail
                     : up.path();
             String fullUrl = ProfileCache.resolveServerUrl(profile, previewPath);
             Glide.with(this)

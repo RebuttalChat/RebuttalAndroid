@@ -148,7 +148,7 @@ public final class ProfileCache {
 
         for (V1SharedRoom r : liveRooms) {
             int pos = r.position();
-            CachedRoom cr = new CachedRoom(r.id(), r.name(), r.type(), pos, r.owner(), r.members());
+            CachedRoom cr = new CachedRoom(r.id(), r.name(), r.type(), pos, r.ownerOrNull(), r.members());
             next.add(cr);
             nextIds.add(r.id());
             if (hadPrior && !priorMap.containsKey(r.id())) {
@@ -310,8 +310,9 @@ public final class ProfileCache {
                 JSONObject o = new JSONObject();
                 o.put("id", u.id().toString());
                 o.put("name", u.name());
-                if (u.avatar() != null && !u.avatar().isEmpty()) {
-                    o.put("avatar", u.avatar());
+                String avatar = u.avatarOrNull();
+                if (avatar != null && !avatar.isEmpty()) {
+                    o.put("avatar", avatar);
                 }
                 o.put("public_seen", u.publicSeen());
                 arr.put(o);
@@ -321,11 +322,13 @@ public final class ProfileCache {
         prefs.edit().putString("users_" + profileId, arr.toString()).apply();
     }
 
+    @Nullable
     public String getUserName(@NonNull ProfileId profileId, @NonNull UserId userId) {
         JSONObject userObj = findCachedUserJson(profileId, userId);
         return userObj != null ? userObj.optString("name") : null;
     }
 
+    @Nullable
     public String getUserAvatarUrl(@NonNull Profile profile, @NonNull UserId userId) {
         JSONObject userObj = findCachedUserJson(profile.profileId, userId);
         if (userObj == null) {
@@ -334,6 +337,7 @@ public final class ProfileCache {
         return resolveServerUrl(profile, userObj.optString("avatar"));
     }
 
+    @Nullable
     public String getServerIconUrl(@NonNull Profile profile) {
         String raw = prefs.getString("icon_" + profile.profileId, profile.serverIconUrl);
         return resolveServerUrl(profile, raw);
@@ -419,33 +423,30 @@ public final class ProfileCache {
             try {
                 JSONObject o = new JSONObject();
                 o.put("path", u.path());
-                if (u.thumbnail() != null) {
-                    o.put("thumbnail", u.thumbnail());
+                String thumbnail = u.thumbnailOrNull();
+                if (thumbnail != null) {
+                    o.put("thumbnail", thumbnail);
                 }
-                if (u.mimeType() != null) {
-                    o.put("mimeType", u.mimeType());
+                o.put("mimeType", u.mimeType());
+                o.put("fileName", u.fileName());
+                o.put("userId", u.userId().toString());
+                o.put("uploadedAt", u.uploadedAt());
+
+                Long size = u.sizeOrNull();
+                if (size != null) {
+                    o.put("size", size);
                 }
-                if (u.fileName() != null) {
-                    o.put("fileName", u.fileName());
-                }
-                if (u.userId() != null) {
-                    o.put("userId", u.userId().value().toString());
-                }
-                if (u.uploadedAt() != null) {
-                    o.put("uploadedAt", u.uploadedAt());
-                }
-                if (u.size() != null) {
-                    o.put("size", u.size());
-                }
-                if (u.duration() != null) {
-                    o.put("duration", u.duration());
+
+                Double duration = u.durationOrNull();
+                if (duration != null) {
+                    o.put("duration", duration);
                 }
                 arr.put(o);
 
-                String thumbPath = (u.thumbnail() != null && !u.thumbnail().isEmpty())
-                        ? u.thumbnail()
+                String thumbPath = (thumbnail != null && !thumbnail.isEmpty())
+                        ? thumbnail
                         : u.path();
-                if (thumbPath != null && !thumbPath.isEmpty()) {
+                if (!thumbPath.isEmpty()) {
                     String resolvedThumb = resolveServerUrl(profile, thumbPath);
                     Glide.with(appContext).downloadOnly().load(resolvedThumb).submit();
                 }
@@ -465,15 +466,23 @@ public final class ProfileCache {
             List<V1SharedUpload> list = new ArrayList<>(arr.length());
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
+                if (!o.has("userId") || !o.has("uploadedAt")) {
+                    continue;
+                }
                 String path = o.optString("path", "");
-                String thumbnail = o.has("thumbnail") ? o.optString("thumbnail", null) : null;
-                String mimeType = o.has("mimeType") ? o.optString("mimeType", null) : null;
-                String fileName = o.has("fileName") ? o.optString("fileName", null) : null;
-                UserId userId = o.has("userId") ? UserId.of(UUID.fromString(o.getString("userId"))) : null;
-                Long uploadedAt = o.has("uploadedAt") ? o.optLong("uploadedAt") : null;
-                Long size = o.has("size") ? o.optLong("size") : null;
-                Integer duration = o.has("duration") ? o.optInt("duration") : null;
-                list.add(new V1SharedUpload(path, thumbnail, mimeType, fileName, userId, uploadedAt, size, duration));
+                String thumbnail = o.isNull("thumbnail") ? null : o.getString("thumbnail");
+                String mimeType = o.optString("mimeType", "");
+                String fileName = o.optString("fileName", "");
+                UserId userId = UserId.parse(o.getString("userId"));
+                Long uploadedAt = o.getLong("uploadedAt");
+                Long size = o.has("size") ? o.getLong("size") : null;
+                Double duration = o.has("duration") ? o.getDouble("duration") : null;
+
+                list.add(V1SharedUpload.builder(path, mimeType, fileName, userId, uploadedAt)
+                        .thumbnail(thumbnail)
+                        .size(size)
+                        .duration(duration)
+                        .build());
             }
             return Collections.unmodifiableList(list);
         } catch (Exception e) {
@@ -659,6 +668,7 @@ public final class ProfileCache {
         return new File(offlineMsgDir, profileId + "_" + roomId + ".json");
     }
 
+    @Nullable
     private JSONObject findCachedUserJson(@NonNull ProfileId profileId, @NonNull UserId userId) {
         String raw = prefs.getString("users_" + profileId, null);
         if (raw == null || raw.isEmpty()) {

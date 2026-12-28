@@ -309,8 +309,9 @@ public class VoiceOverlayService extends Service implements VoiceStateListener, 
             detachRemoteVideoTrack();
             remoteVideoRenderer.setVisibility(View.GONE);
             avatarView.setVisibility(View.VISIBLE);
-            String avatarUrl = (user != null && user.avatar() != null)
-                    ? ProfileCache.resolveServerUrl(profile, user.avatar())
+            String avatar = user != null ? user.avatarOrNull() : null;
+            String avatarUrl = (profile != null && avatar != null && !avatar.isEmpty())
+                    ? ProfileCache.resolveServerUrl(profile, avatar)
                     : null;
             if (avatarUrl != null && !avatarUrl.isEmpty()) {
                 Glide.with(this)

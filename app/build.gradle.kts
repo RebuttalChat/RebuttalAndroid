@@ -32,13 +32,15 @@ android {
         viewBinding = true
     }
 }
+val protocolCompileOnly by configurations.creating
+
 val compileProtocol = tasks.register<JavaCompile>("compileProtocol") {
     group = "build"
     description = "Compile protocol"
     source = fileTree(file("../protocol")) {
         include("**/*.java")
     }
-    classpath = files(androidComponents.sdkComponents.bootClasspath)
+    classpath = files(androidComponents.sdkComponents.bootClasspath) + protocolCompileOnly
     destinationDirectory.set(layout.buildDirectory.dir("protocol-classes"))
     sourceCompatibility = JavaVersion.VERSION_17.toString()
     targetCompatibility = JavaVersion.VERSION_17.toString()
@@ -58,6 +60,7 @@ tasks.named("preBuild") {
 }
 
 dependencies {
+    protocolCompileOnly(libs.jspecify)
     implementation(files(packageProtocolJar.flatMap { it.archiveFile }))
     implementation(libs.activity.ktx)
     implementation(libs.appcompat)
@@ -75,6 +78,7 @@ dependencies {
     implementation(libs.androidx.car.app)
     implementation(libs.androidx.car.app.projected)
     implementation(libs.androidx.car.app.automotive)
+    implementation(libs.jspecify)
     testImplementation(libs.junit)
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(libs.ext.junit)

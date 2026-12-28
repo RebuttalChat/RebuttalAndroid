@@ -133,20 +133,21 @@ public final class AudioClipCache {
             extractor.setDataSource(file.getAbsolutePath());
             int audioTrack = -1;
             MediaFormat format = null;
+            String mime = null;
             for (int i = 0; i < extractor.getTrackCount(); i++) {
                 MediaFormat f = extractor.getTrackFormat(i);
-                String mime = f.getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("audio/")) {
+                String trackMime = f.getString(MediaFormat.KEY_MIME);
+                if (trackMime != null && trackMime.startsWith("audio/")) {
                     audioTrack = i;
                     format = f;
+                    mime = trackMime;
                     break;
                 }
             }
-            if (audioTrack < 0 || format == null) {
+            if (audioTrack < 0 || format == null || mime == null) {
                 return fallbackWaveformBars(barCount);
             }
             extractor.selectTrack(audioTrack);
-            String mime = format.getString(MediaFormat.KEY_MIME);
             int channels = format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
                     ? Math.max(1, format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
                     : 1;

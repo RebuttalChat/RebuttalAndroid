@@ -32,6 +32,7 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import uk.co.rebuttalchat.java.protocol.RoomId;
+import uk.co.rebuttalchat.java.protocol.UserId;
 import uk.co.rebuttalchat.java.protocol.V1CtsPacket;
 import uk.co.rebuttalchat.java.protocol.V1SharedMessageReference;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
@@ -44,15 +45,20 @@ public final class SessionRepository {
     private static volatile SessionRepository instance;
     private static final String PREF_NOTIF_MODE = "room_notif_mode";
 
-    public static SessionRepository getInstance(Context context) {
-        if (instance == null) {
+    @NonNull
+    public static SessionRepository getInstance(@NonNull Context context) {
+        SessionRepository result = instance;
+        if (result == null) {
             synchronized (SessionRepository.class) {
-                if (instance == null) {
-                    instance = new SessionRepository(context.getApplicationContext());
+                result = instance;
+                if (result == null) {
+                    Context appCtx = context.getApplicationContext();
+                    result = new SessionRepository(appCtx != null ? appCtx : context);
+                    instance = result;
                 }
             }
         }
-        return instance;
+        return result;
     }
 
     private final Context appContext;
@@ -77,12 +83,9 @@ public final class SessionRepository {
     private final Set<String> failedUploadReqIds = ConcurrentHashMap.newKeySet();
     private final Map<ProfileId, List<String>> dismissibleWarningsByProfile = new ConcurrentHashMap<>();
 
-    private Profile activeProfile;
-
-
     private boolean appInForeground = false;
 
-    private SessionRepository(Context appContext) {
+    private SessionRepository(@NonNull Context appContext) {
         this.appContext = appContext;
         this.profileStore = new ProfileStore(appContext);
         this.credentialVault = new CredentialVault(appContext);
@@ -93,7 +96,6 @@ public final class SessionRepository {
             roomCache.hydrateSessionState(p, ps.state);
             sessions.put(p.profileId, ps);
         }
-        this.activeProfile = profileStore.getActive();
     }
 
     public ProfileStore getProfileStore() { return profileStore; }
@@ -111,7 +113,8 @@ public final class SessionRepository {
         return created;
     }
 
-    public ProfileSession getSession(ProfileId profileId) {
+    @Nullable
+    public ProfileSession getSession(@Nullable ProfileId profileId) {
         return profileId != null ? sessions.get(profileId) : null;
     }
     public NotificationHelper.RoomNotifMode getRoomNotifMode() {
@@ -134,17 +137,14 @@ public final class SessionRepository {
     public void addListener(SessionEventListener listener) { listeners.addIfAbsent(listener); }
     public void removeListener(SessionEventListener listener) { listeners.remove(listener); }
 
-
-    public Profile findProfile(ProfileId profileId) {
+    @Nullable
+    public Profile findProfile(@Nullable ProfileId profileId) {
         if (profileId == null) {
             return null;
         }
         ProfileSession ps = sessions.get(profileId);
         if (ps != null) {
             return ps.profile;
-        }
-        if (activeProfile != null && activeProfile.profileId.equals(profileId)) {
-            return activeProfile;
         }
         for (Profile p : profileStore.listAll()) {
             if (p.profileId.equals(profileId)) {
@@ -154,7 +154,8 @@ public final class SessionRepository {
         return null;
     }
 
-    public SessionState getSessionState(ProfileId profileId) {
+    @NonNull
+    public SessionState getSessionState(@Nullable ProfileId profileId) {
         Profile p = findProfile(profileId);
         if (p != null) {
             return getOrCreateSession(p).state;
@@ -162,29 +163,19 @@ public final class SessionRepository {
         return new SessionState();
     }
 
-    public SessionState getSessionState() {
-        return activeProfile != null ? getSessionState(activeProfile.profileId) : new SessionState();
-    }
-
-    public ConnectionPhase getPhase(ProfileId profileId) {
+    @NonNull
+    public ConnectionPhase getPhase(@Nullable ProfileId profileId) {
         ProfileSession ps = getSession(profileId);
         return ps != null ? ps.phase : ConnectionPhase.DISCONNECTED;
     }
 
-    public ConnectionPhase getPhase() {
-        return activeProfile != null ? getPhase(activeProfile.profileId) : ConnectionPhase.DISCONNECTED;
-    }
-
-    public String getLastStatusDetail(ProfileId profileId) {
+    @NonNull
+    public String getLastStatusDetail(@Nullable ProfileId profileId) {
         ProfileSession ps = getSession(profileId);
         return ps != null ? ps.statusDetail : "";
     }
 
-    public String getLastStatusDetail() {
-        return activeProfile != null ? getLastStatusDetail(activeProfile.profileId) : "";
-    }
-
-    public void setViewingRoom(ProfileId profileId, RoomId roomId) {
+    public void setViewingRoom(@Nullable ProfileId profileId, @Nullable RoomId roomId) {
         ProfileSession ps = getSession(profileId);
         if (ps == null) {
             return;
@@ -196,63 +187,23 @@ public final class SessionRepository {
             NotificationHelper.clearRoomNotification(appContext, ps.profile, roomId);
         }
     }
-
-    public void setViewingRoom(RoomId roomId) {
-        if (activeProfile != null) {
-            setViewingRoom(activeProfile.profileId, roomId);
-        }
-    }
-
-    public void setBubbleRoomOpen(ProfileId profileId, RoomId roomId, boolean open) {
-        if (profileId == null || roomId == null) {
-            return;
-        }
-        String key = bubbleKey(profileId, roomId);
-        if (open) {
-            openBubbleRooms.add(key);
-            ProfileSession ps = getSession(profileId);
-            if (ps != null) {
-                ps.unreadByRoom.remove(roomId);
-            }
-        } else {
-            openBubbleRooms.remove(key);
-        }
-    }
-
-    public boolean isRoomActivelyViewed(ProfileId profileId, RoomId roomId) {
-        if (profileId == null || roomId == null) {
-            return false;
-        }
-        if (openBubbleRooms.contains(bubbleKey(profileId, roomId))) {
-            return true;
-        }
-        if (!appInForeground || activeProfile == null || !activeProfile.profileId.equals(profileId)) {
-            return false;
-        }
-        ProfileSession ps = getSession(profileId);
-        return ps != null && roomId.equals(ps.state.viewingRoomId);
-    }
-
-    private static String bubbleKey(ProfileId profileId, RoomId roomId) {
-        return profileId + ":" + roomId;
-    }
-
     public void setAppInForeground(boolean inForeground) {
         this.appInForeground = inForeground;
-        if (inForeground && activeProfile != null) {
-            ProfileSession ps = getSession(activeProfile.profileId);
-            if (ps != null && ps.state.viewingRoomId != null) {
-                ps.unreadByRoom.remove(ps.state.viewingRoomId);
-                NotificationHelper.clearRoomNotification(appContext, ps.profile, ps.state.viewingRoomId);
+        if (inForeground) {
+            for (ProfileSession ps : sessions.values()) {
+                if (ps.state.viewingRoomId != null) {
+                    ps.unreadByRoom.remove(ps.state.viewingRoomId);
+                    NotificationHelper.clearRoomNotification(appContext, ps.profile, ps.state.viewingRoomId);
+                }
             }
         }
     }
 
-    public void ensureConnected(Profile profile) {
+    public void ensureConnected(@Nullable Profile profile) {
         if (profile == null) {
             return;
         }
-        this.activeProfile = profile;
+        getOrCreateSession(profile);
         RebuttalConnectionService svc = RebuttalConnectionService.getInstance();
         if (svc != null) {
             svc.connectProfile(profile);
@@ -261,27 +212,7 @@ public final class SessionRepository {
         }
     }
 
-    public void switchProfile(Profile profile) {
-        if (profile == null) {
-            return;
-        }
-        if (this.activeProfile != null && !this.activeProfile.profileId.equals(profile.profileId)) {
-            setViewingRoom(this.activeProfile.profileId, null);
-        }
-        ProfileSession ps = getOrCreateSession(profile);
-        this.activeProfile = ps.profile;
-        dispatchPhaseChanged(ps.profile, ps.phase, ps.statusDetail);
-        dispatchStateUpdated(ps.profile, ps.state);
-
-        RebuttalConnectionService svc = RebuttalConnectionService.getInstance();
-        if (svc != null) {
-            svc.connectProfile(ps.profile);
-        } else {
-            RebuttalConnectionService.start(appContext);
-        }
-    }
-
-    public void markProfileDisconnected(ProfileId profileId, String detail) {
+    public void markProfileDisconnected(@NonNull ProfileId profileId, @NonNull String detail) {
         ProfileSession ps = getSession(profileId);
         if (ps == null) {
             return;
@@ -304,8 +235,9 @@ public final class SessionRepository {
                 V1SharedRoom.Builder rb = V1SharedRoom.builder(
                         r.id(), r.type(), r.name(), List.of(), r.position(), r.members()
                 );
-                if (r.owner() != null) {
-                    rb.owner(r.owner());
+                UserId owner = r.ownerOrNull();
+                if (owner != null) {
+                    rb.owner(owner);
                 }
                 offlineRooms.add(rb.build());
             }
@@ -368,15 +300,8 @@ public final class SessionRepository {
                 outbox.clearProfile(profileId);
                 profileStore.remove(profileId);
             }
-            if (activeProfile != null && activeProfile.profileId.equals(profileId)) {
-                activeProfile = profileStore.getActive();
-                if (activeProfile != null) {
-                    switchProfile(activeProfile);
-                }
-            }
             return;
         }
-
         V1CtsPacket pkt = PacketMap.toCtsPacket(action);
         if (pkt == null) {
             return;
@@ -396,11 +321,7 @@ public final class SessionRepository {
         }
     }
 
-    // Dedicated for VoiceSessionManager only
-    public void sendVoicePacket(ProfileId profileId, V1CtsPacket packet) {
-        if (profileId == null || packet == null) {
-            return;
-        }
+    public void sendVoicePacket(@NonNull ProfileId profileId, @NonNull V1CtsPacket packet) {
         RebuttalConnectionService svc = RebuttalConnectionService.getInstance();
         if (svc != null) {
             svc.sendV1(profileId, packet);
@@ -622,7 +543,10 @@ public final class SessionRepository {
                     list.remove(0);
                 }
             }
-            dispatchPendingActionsChanged(findProfile(profileId));
+            Profile p = findProfile(profileId);
+            if (p != null) {
+                dispatchPendingActionsChanged(p);
+            }
         }
     }
 

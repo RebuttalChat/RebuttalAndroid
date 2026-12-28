@@ -57,8 +57,9 @@ public final class ContextMenuHelper {
         menu.add(ctx.getString(R.string.room_notifications), () ->
                 RoomNotificationsSheet.show(ctx, profileId, room, onNotificationStateChanged));
 
-        boolean isPrivate = room.owner() != null;
-        boolean isOwner = isPrivate && state.myUserId != null && state.myUserId.equals(room.owner());
+        UserId owner = room.ownerOrNull();
+        boolean isPrivate = owner != null;
+        boolean isOwner = isPrivate && state.myUserId != null && state.myUserId.equals(owner);
         boolean isMember = isPrivate && state.myUserId != null && (isOwner || room.members().contains(state.myUserId));
 
         if (isOwner || state.hasPerm("renameRoom")) {
@@ -70,7 +71,7 @@ public final class ContextMenuHelper {
                             room.name(),
                             ctx.getString(R.string.save),
                             newName -> repo.dispatch(new SessionAction.RenameRoom(
-                                    profileId, room.id(), newName, room.position() != null ? room.position() : 0))
+                                    profileId, room.id(), newName, room.position()))
                     ));
         }
 
@@ -85,7 +86,7 @@ public final class ContextMenuHelper {
                         PopupMenuBuilder.confirmAction(
                                 ctx,
                                 ctx.getString(R.string.leave_room),
-                                ctx.getString(R.string.leave_room_confirm, room.name() != null ? room.name() : ""),
+                                ctx.getString(R.string.leave_room_confirm, room.name()),
                                 ctx.getString(R.string.leave_room),
                                 () -> repo.dispatch(new SessionAction.LeavePrivateRoom(profileId, room.id(), myId))
                         ));
@@ -138,14 +139,15 @@ public final class ContextMenuHelper {
         DialogManageMembersBinding b = DialogManageMembersBinding.inflate(LayoutInflater.from(ctx));
 
         Set<UserId> currentMembers = new HashSet<>(room.members());
-        if (room.owner() != null) {
-            currentMembers.add(room.owner());
+        UserId owner = room.ownerOrNull();
+        if (owner != null) {
+            currentMembers.add(owner);
         }
 
         Set<UserId> selectedUsers = new HashSet<>(currentMembers);
         List<V1SharedUser> candidates = new ArrayList<>();
         for (V1SharedUser u : state.users) {
-            if (u.id().equals(room.owner())) {
+            if (u.id().equals(owner)) {
                 continue;
             }
             if (!isOwner && currentMembers.contains(u.id())) {
@@ -188,7 +190,7 @@ public final class ContextMenuHelper {
                     }
                     if (isOwner) {
                         for (UserId uid : currentMembers) {
-                            if (!uid.equals(room.owner()) && !selectedUsers.contains(uid)) {
+                            if (!uid.equals(room.ownerOrNull()) && !selectedUsers.contains(uid)) {
                                 repo.dispatch(new SessionAction.LeavePrivateRoom(profileId, room.id(), uid));
                             }
                         }

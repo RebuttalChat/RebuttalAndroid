@@ -80,8 +80,9 @@ public final class AttachmentSheets {
             for (V1SharedUpload u : uploads) {
                 ItemExistingUploadRowBinding rowB =
                         ItemExistingUploadRowBinding.inflate(inflater, binding.layoutExistingUploadsRows, false);
-                String previewPath = (u.thumbnail() != null && !u.thumbnail().isEmpty())
-                        ? u.thumbnail()
+                String thumbnail = u.thumbnailOrNull();
+                String previewPath = (thumbnail != null && !thumbnail.isEmpty())
+                        ? thumbnail
                         : u.path();
                 String resolved = boundProfile != null
                         ? ProfileCache.resolveServerUrl(boundProfile, previewPath)

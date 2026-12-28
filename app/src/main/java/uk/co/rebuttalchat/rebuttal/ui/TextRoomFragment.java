@@ -422,9 +422,9 @@ public final class TextRoomFragment extends Fragment
     }
     @Override
     public void onRoomMessagesUpdated(
-            ProfileId updatedProfileId,
-            RoomId updatedRoomId,
-            List<V1SharedMessageReal> allCachedMessages,
+            @NonNull ProfileId updatedProfileId,
+            @NonNull RoomId updatedRoomId,
+            @NonNull List<V1SharedMessageReal> allCachedMessages,
             @Nullable Long updatedSegment
     ) {
         if (binding == null || !updatedProfileId.equals(profileId) || !updatedRoomId.equals(roomId)) {
@@ -859,18 +859,20 @@ public final class TextRoomFragment extends Fragment
                 pab.pbPendingAttachmentUploading.setVisibility(View.GONE);
                 pab.ivPendingAttachmentFailed.setVisibility(View.GONE);
             }
-            Object model = item.localUri() != null
-                    ? item.localUri()
-                    : (boundProfile != null
-                    ? ProfileCache.resolveServerUrl(boundProfile, item.existingUpload().path())
-                    : item.existingUpload().path());
+            V1SharedUpload existing = item.existingUpload();
+            Object model = item.localUri();
+            if (model == null && existing != null) {
+                model = boundProfile != null
+                        ? ProfileCache.resolveServerUrl(boundProfile, existing.path())
+                        : existing.path();
+            }
             Glide.with(pab.ivPendingAttachmentThumb)
                     .load(model)
                     .centerCrop()
                     .placeholder(R.drawable.bg_image_placeholder)
                     .into(pab.ivPendingAttachmentThumb);
             pab.getRoot().setOnClickListener(v -> {
-                if (index >= 0 && index < pendingAttachments.size()) {
+                if (index < pendingAttachments.size()) {
                     PendingAttachmentItem removed = pendingAttachments.remove(index);
                     if (removed.uploadReqId() != null && profileId != null) {
                         repo.cancelStagedUpload(profileId, removed.uploadReqId());

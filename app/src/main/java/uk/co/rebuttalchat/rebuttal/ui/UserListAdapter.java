@@ -36,9 +36,10 @@ public final class UserListAdapter extends RecyclerView.Adapter<UserListAdapter.
         holder.b.tvUserName.setText(user.name());
         holder.b.tvUserName.setAlpha(user.status() ? 1.0f : 0.55f);
 
-        if (user.avatar() != null && !user.avatar().isEmpty()) {
+        String avatar = user.avatarOrNull();
+        if (avatar != null && !avatar.isEmpty()) {
             Glide.with(holder.b.ivUserAvatar)
-                    .load(user.avatar())
+                    .load(avatar)
                     .circleCrop()
                     .placeholder(R.drawable.ic_launcher_foreground)
                     .into(holder.b.ivUserAvatar);
@@ -57,7 +58,6 @@ public final class UserListAdapter extends RecyclerView.Adapter<UserListAdapter.
             }
             return false;
         });
-
     }
 
     public interface OnUserClickListener {

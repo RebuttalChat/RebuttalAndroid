@@ -444,14 +444,16 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
                 }
                 player.setLayoutParams(lp);
                 player.setOnLongClickListener(msgLongClick);
-                player.bind(resolveAssetUrl(att.path()), att.duration());
+                Double duration = att.durationOrNull();
+                player.bind(resolveAssetUrl(att.path()), duration != null ? duration.intValue() : null);
                 audioContainer.addView(player);
                 shownAudioCount++;
                 continue;
             }
             final int tappedAttIdx = attIdx;
-            String previewPath = (att.thumbnail() != null && !att.thumbnail().isEmpty())
-                    ? att.thumbnail()
+            String thumbnail = att.thumbnailOrNull();
+            String previewPath = (thumbnail != null && !thumbnail.isEmpty())
+                    ? thumbnail
                     : att.path();
             String resolved = resolveAssetUrl(previewPath);
             ItemMessageAttachmentBinding ab =
@@ -501,13 +503,15 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
     }
     @Nullable
     private String resolveFirstImageAttachmentUrl(@NonNull V1SharedMessageReal msg) {
-        if (msg.attachment() == null || msg.attachment().isEmpty()) {
+        List<V1SharedUpload> attachments = msg.attachment();
+        if (attachments.isEmpty()) {
             return null;
         }
-        for (V1SharedUpload att : msg.attachment()) {
-            if (att.path() != null && !att.path().isEmpty() && !isAudioAttachment(att)) {
-                String previewPath = (att.thumbnail() != null && !att.thumbnail().isEmpty())
-                        ? att.thumbnail()
+        for (V1SharedUpload att : attachments) {
+            if (!att.path().isEmpty() && !isAudioAttachment(att)) {
+                String thumbnail = att.thumbnailOrNull();
+                String previewPath = (thumbnail != null && !thumbnail.isEmpty())
+                        ? thumbnail
                         : att.path();
                 return resolveAssetUrl(previewPath);
             }
@@ -528,7 +532,8 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         }
         for (V1SharedUser u : sessionState.users) {
             if (u.id().equals(userId)) {
-                return u.avatar() != null ? resolveAssetUrl(u.avatar()) : null;
+                String avatar = u.avatarOrNull();
+                return avatar != null ? resolveAssetUrl(avatar) : null;
             }
         }
         return null;
@@ -753,18 +758,19 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         long createdAtMs = tappedMsg.createdAt() != null ? tappedMsg.createdAt() : 0L;
         for (int aIdx = 0; aIdx < mAtts.size(); aIdx++) {
             V1SharedUpload att = mAtts.get(aIdx);
-            if (att.path() == null || att.path().isEmpty()) {
+            if (att.path().isEmpty()) {
                 continue;
             }
-            String mime = att.mimeType() != null ? att.mimeType().toLowerCase(Locale.US) : "";
+            String mime = att.mimeType().toLowerCase(Locale.US);
             if (mime.startsWith("audio/")) {
                 continue;
             }
             if (aIdx == tappedAttIdx) {
                 initialIndex = items.size();
             }
-            String resolvedThumb = (att.thumbnail() != null && !att.thumbnail().isEmpty())
-                    ? resolveAssetUrl(att.thumbnail())
+            String thumbnail = att.thumbnailOrNull();
+            String resolvedThumb = (thumbnail != null && !thumbnail.isEmpty())
+                    ? resolveAssetUrl(thumbnail)
                     : null;
             items.add(new GalleryItem(
                     resolveAssetUrl(att.path()),

@@ -72,8 +72,11 @@ public final class CarHomeScreen extends Screen
                 && pendingDirectCallReqId != null
                 && pendingDirectCallReqId.equals(prr.reqId())) {
             pendingDirectCallReqId = null;
-            repo.dispatch(new SessionAction.JoinRoom(prr.profileId(), prr.roomId()));
-            getScreenManager().push(new CarCallScreen(getCarContext(), prr.profileId(), prr.roomId()));
+            RoomId roomId = prr.roomId();
+            if (roomId != null) {
+                repo.dispatch(new SessionAction.JoinRoom(prr.profileId(), roomId));
+                getScreenManager().push(new CarCallScreen(getCarContext(), prr.profileId(), roomId));
+            }
             return;
         }
         invalidate();

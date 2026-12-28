@@ -21,6 +21,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -442,12 +444,11 @@ public final class RebuttalConnectionService extends Service {
                 CredentialVault.SavedCredentials saved = credentialVault.getCredentials(mc.profile.profileId);
                 if (saved != null) {
                     updatePhase(mc, ConnectionPhase.AUTHENTICATING, "Login as " + saved.email() + "...");
-                    mc.client.submitLogin(saved.email(), saved.password());
+                    holder[0].submitLogin(saved.email(), saved.password());
                 } else {
                     updatePhase(mc, ConnectionPhase.AWAITING_CREDENTIALS, "Connected");
                 }
             }
-
 
             @Override
             public void onTwoFactorRequired(@NonNull String message) {
@@ -478,7 +479,7 @@ public final class RebuttalConnectionService extends Service {
                 mc.session.state.myPeerId = loginPacket.peerId();
                 updatePhase(mc, ConnectionPhase.CONNECTED_V1, "Connected");
                 Log.d("UPLOADS_DEBUG", "onAuthenticatedV1: requesting V1CtsListUploads(null) for myUserId=" + mc.session.state.myUserId);
-                sendV1(mc.profile.profileId, new V1CtsListUploads(null));
+                sendV1(mc.profile.profileId, V1CtsListUploads.builder().build());
                 flushPendingOutbox(mc);
                 repo.dispatchStateUpdated(mc.profile, mc.session.state);
             }
@@ -600,8 +601,14 @@ public final class RebuttalConnectionService extends Service {
 
     public void sendV1(@NonNull ProfileId profileId, @NonNull V1CtsPacket packet) {
         ManagedConnection mc = connections.get(profileId);
-        if (mc != null && mc.client != null && mc.session.phase == ConnectionPhase.CONNECTED_V1) {
-            mc.client.sendV1(packet.toJson());
+        if (mc == null || mc.client == null) {
+            return;
+        }
+        try {
+            JSONObject json = packet.toJson();
+            mc.client.sendV1(json);
+        } catch (Exception e) {
+            Log.e("RebuttalConn", "TX failed [" + profileId + "] " + packet.getClass().getSimpleName(), e);
         }
     }
 
@@ -623,12 +630,12 @@ public final class RebuttalConnectionService extends Service {
         } else if (packet instanceof V1StcTwoFactorSetupChallenge tf) {
             repo.dispatchEvent(new SessionEvent.TwoFactorSetupReady(pid, tf.secret(), tf.otpauthUri()));
         } else if (packet instanceof V1StcMessageReceipt msgRec) {
-            repo.dispatchEvent(new SessionEvent.MessageReceipt(pid, msgRec.reqId(), msgRec.ref()));
+            repo.dispatchEvent(new SessionEvent.MessageReceipt(pid, msgRec.reqId(), msgRec.refOrNull()));
         } else if (packet instanceof V1StcPrivateRoomReceipt prRec) {
-            repo.dispatchEvent(new SessionEvent.PrivateRoomReceipt(pid, prRec.reqId(), prRec.roomId()));
+            repo.dispatchEvent(new SessionEvent.PrivateRoomReceipt(pid, prRec.reqId(), prRec.roomIdOrNull()));
         } else if (packet instanceof V1StcWarning warn) {
-            repo.recordWarningForProfile(pid, warn.reqId(), warn.reason());
-            repo.dispatchEvent(new SessionEvent.Notice(pid, warn.reason(), warn.reqId()));
+            repo.recordWarningForProfile(pid, warn.reqIdOrNull(), warn.reason());
+            repo.dispatchEvent(new SessionEvent.Notice(pid, warn.reason(), warn.reqIdOrNull()));
         }
     }
 
@@ -709,10 +716,6 @@ public final class RebuttalConnectionService extends Service {
         } else if (packet instanceof V1StcUpdateUploads up) {
             boolean isOwnUploads = up.userId() == null
                     || (state.myUserId != null && state.myUserId.equals(up.userId()));
-            Log.d("UPLOADS_DEBUG", "V1StcUpdateUploads received: userId=" + up.userId()
-                    + " myUserId=" + state.myUserId
-                    + " isOwnUploads=" + isOwnUploads
-                    + " count=" + (up.uploads() != null ? up.uploads().size() : -1));
             if (isOwnUploads) {
                 List<V1SharedUpload> list = up.uploads() != null ? List.copyOf(up.uploads()) : List.of();
                 state.myUploads = list;
@@ -817,7 +820,7 @@ public final class RebuttalConnectionService extends Service {
             if (added.type() == V1SharedRoomType.TEXT && mc.session.initialRoomsSynced) {
                 mc.session.catchupWatermarkByRoom.put(added.id(), WATERMARK_NEWLY_ADDED_ROOM);
                 mc.session.catchupBufferByRoom.put(added.id(), new ArrayList<>());
-                sendV1(profileId, new V1CtsGetMessages(null, added.id()));
+                sendV1(profileId, V1CtsGetMessages.builder(added.id()).build());
             }
         }
         for (CachedRoom removed : diff.removed()) {
@@ -847,7 +850,7 @@ public final class RebuttalConnectionService extends Service {
                         : roomCache.getHighWaterIdx(profileId, room.id());
                 mc.session.catchupWatermarkByRoom.put(room.id(), watermark);
                 mc.session.catchupBufferByRoom.put(room.id(), new ArrayList<>());
-                sendV1(profileId, new V1CtsGetMessages(null, room.id()));
+                sendV1(profileId, V1CtsGetMessages.builder(room.id()).build());
             }
         }
     }
@@ -897,12 +900,14 @@ public final class RebuttalConnectionService extends Service {
                 buffer.add(m);
             }
         }
-        long segment = textBatch.segment() != null ? textBatch.segment() : 0;
+        long segment = textBatch.segment();
         boolean needOlderSegment = batchMinIdx != null
                 && batchMinIdx > (watermark + 1)
                 && segment > 0;
         if (needOlderSegment) {
-            sendV1(profileId, new V1CtsGetMessages(segment - 1, roomId));
+            sendV1(profileId, V1CtsGetMessages.builder(roomId)
+                    .segment(segment - 1)
+                    .build());
             return;
         }
         mc.session.catchupWatermarkByRoom.remove(roomId);
@@ -1076,21 +1081,22 @@ public final class RebuttalConnectionService extends Service {
     @Nullable
     private static String resolveFirstMediaPreviewPath(@NonNull V1SharedMessageReal real) {
         List<V1SharedUpload> atts = real.attachment();
-        if (atts == null || atts.isEmpty()) {
+        if (atts.isEmpty()) {
             return null;
         }
         for (V1SharedUpload att : atts) {
             if (att == null) {
                 continue;
             }
-            String mime = att.mimeType() != null ? att.mimeType().toLowerCase(Locale.ROOT) : "";
+            String mime = att.mimeType().toLowerCase(Locale.ROOT);
             if (mime.startsWith("audio/")) {
                 continue;
             }
-            if (att.thumbnail() != null && !att.thumbnail().isEmpty()) {
-                return att.thumbnail();
+            String thumbnail = att.thumbnailOrNull();
+            if (thumbnail != null && !thumbnail.isEmpty()) {
+                return thumbnail;
             }
-            if (mime.startsWith("image/") && att.path() != null && !att.path().isEmpty()) {
+            if (mime.startsWith("image/") && !att.path().isEmpty()) {
                 return att.path();
             }
         }
@@ -1106,25 +1112,23 @@ public final class RebuttalConnectionService extends Service {
         if (real.userId() != null && real.userId().equals(state.myUserId)) {
             return false;
         }
-        String senderName = (real.userName() != null && !real.userName().isEmpty())
+        String senderName = !real.userName().isEmpty()
                 ? real.userName()
-                : (real.userId() != null ? state.findUserName(real.userId()) : "System");
-        if (senderName == null || senderName.isEmpty()) {
+                : real.userId() != null ? state.findUserName(real.userId()) : "System";
+        if (senderName.isEmpty()) {
             senderName = roomCache.getUserName(mc.profile.profileId, real.userId());
         }
 
         if (senderName == null || senderName.isEmpty()) {
             senderName = "System";
         }
-        boolean isWebhook = real.userId() == null && real.img() != null && !real.img().isEmpty();
+        boolean isWebhook = real.userId() == null && !real.img().isEmpty();
         String webhookAvatar = isWebhook ? real.img() : null;
-        String preview = (real.text() != null && !real.text().isEmpty())
+        String preview = !real.text().isEmpty()
                 ? real.text()
-                : (!real.attachment().isEmpty() ? "[Attachment]" : (!real.url().isEmpty() ? real.url().get(0) : "[Message]"));
+                : !real.attachment().isEmpty() ? "[Attachment]" : !real.url().isEmpty() ? real.url().get(0) : "[Message]";
         String mediaPreviewPath = resolveFirstMediaPreviewPath(real);
-        boolean isMention = state.myUserId != null
-                && real.tags() != null
-                && real.tags().contains(state.myUserId);
+        boolean isMention = state.myUserId != null && real.tags().contains(state.myUserId);
         List<UnreadEntry> queue =
                 mc.session.unreadByRoom.computeIfAbsent(roomId, k -> new CopyOnWriteArrayList<>());
 

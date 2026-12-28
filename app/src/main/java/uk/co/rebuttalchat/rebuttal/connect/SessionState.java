@@ -111,7 +111,7 @@ public final class SessionState {
         return permissions.contains(perm);
     }
 
-    public V1SharedRoom findRoom(@NonNull RoomId roomId) {
+    public V1SharedRoom findRoom(RoomId roomId) {
         for (V1SharedRoom r : rooms) {
             if (r.id().equals(roomId)) {
                 return r;
@@ -120,7 +120,7 @@ public final class SessionState {
         return null;
     }
 
-    public V1SharedUser findUser(@NonNull UserId userId) {
+    public V1SharedUser findUser(UserId userId) {
         for (V1SharedUser u : users) {
             if (u.id().equals(userId)) {
                 return u;
@@ -129,14 +129,14 @@ public final class SessionState {
         return null;
     }
 
-    public String findUserName(@NonNull UserId userId) {
+    public String findUserName(UserId userId) {
         V1SharedUser u = findUser(userId);
         return u != null ? u.name() : "Someone";
     }
 
-    public V1SharedUser findUserByPeer(@NonNull PeerId peerId) {
+    public V1SharedUser findUserByPeer(PeerId peerId) {
         for (V1SharedUser u : users) {
-            if (u.peers() != null && u.peers().contains(peerId)) {
+            if (u.peers().contains(peerId)) {
                 return u;
             }
         }

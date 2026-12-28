@@ -314,5 +314,13 @@
     <string name="discard_voice_note">Discard voice note</string>
     <string name="recording_voice_note">Recording…</string>
     <string name="mic_permission_required_voice_note">Microphone permission is required to record voice notes</string>
-    <string name="attribution_voice_label">Voice calls and voice notes</string>
+    <string name="attribution_voice_label">Voice calls and voice notes</string><string name="room_notifications">Notifications</string>
+    <string name="mute_for_30_minutes">Mute for 30 minutes</string>
+    <string name="mute_for_4_hours">Mute for 4 hours</string>
+    <string name="mute_for_12_hours">Mute for 12 hours</string>
+    <string name="mute_room">Mute</string>
+    <string name="unmute_room">Unmute</string>
+    <string name="manage_notifications">Manage</string>
+    <string name="room_muted_indefinitely">Muted</string>
+    <string name="room_muted_until">Muted until %1$s</string>
 </resources>

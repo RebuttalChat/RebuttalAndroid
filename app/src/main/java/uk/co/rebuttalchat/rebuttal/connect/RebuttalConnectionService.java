@@ -71,6 +71,7 @@ import uk.co.rebuttalchat.rebuttal.NotificationHelper;
 import uk.co.rebuttalchat.rebuttal.ProfileId;
 import uk.co.rebuttalchat.rebuttal.R;
 import uk.co.rebuttalchat.rebuttal.UnreadEntry;
+import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 import uk.co.rebuttalchat.rebuttal.settings.CredentialVault;
 import uk.co.rebuttalchat.rebuttal.ui.AppViewportState;
 import uk.co.rebuttalchat.rebuttal.voice.VoiceSessionManager;
@@ -743,7 +744,8 @@ public final class RebuttalConnectionService extends Service {
             return;
         }
         RoomId roomId = react.ref().roomId();
-        if (AppViewportState.getInstance().isRoomActivelyViewed(profileId, roomId)) {
+        if (AppViewportState.getInstance().isRoomActivelyViewed(profileId, roomId)
+                || new ClientPreferences(this).isRoomMuted(profileId, roomId)) {
             return;
         }
         SessionState state = mc.session.state;
@@ -945,7 +947,9 @@ public final class RebuttalConnectionService extends Service {
                 V1SharedUser starterUser = state.findUserByPeer(firstPeer);
                 boolean isOwnAccount = firstPeer.equals(state.myPeerId)
                         || (starterUser != null && starterUser.id().equals(state.myUserId));
-                if (!isOwnAccount && !isViewingRoomNow(mc, next.id())) {
+                boolean isRoomMuted = new ClientPreferences(this)
+                        .isRoomMuted(mc.profile.profileId, next.id());
+                if (!isOwnAccount && !isRoomMuted && !isViewingRoomNow(mc, next.id())) {
                     String starterName = starterUser != null ? starterUser.name() : "Someone";
                     NotificationHelper.notifyVoiceStarted(this, mc.profile, next.id(), next.name(), starterName);
                 }
@@ -1020,6 +1024,9 @@ public final class RebuttalConnectionService extends Service {
             roomCache.markRoomNotifiedUpTo(profileId, roomId, highestIdx);
         }
 
+        if (new ClientPreferences(this).isRoomMuted(profileId, roomId)) {
+            return;
+        }
         V1SharedRoom room = state.findRoom(roomId);
         if(room == null){
             Log.e("NOTIF", "Unknown room in notifications");

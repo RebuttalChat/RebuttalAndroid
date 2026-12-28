@@ -15,9 +15,11 @@ import java.util.List;
 
 import uk.co.rebuttalchat.java.protocol.V1SharedRoom;
 import uk.co.rebuttalchat.java.protocol.V1SharedRoomType;
+import uk.co.rebuttalchat.rebuttal.ProfileId;
 import uk.co.rebuttalchat.rebuttal.R;
 import uk.co.rebuttalchat.rebuttal.connect.SessionState;
 import uk.co.rebuttalchat.rebuttal.databinding.ItemRoomBinding;
+import uk.co.rebuttalchat.rebuttal.settings.ClientPreferences;
 
 
 public final class RoomListAdapter extends RecyclerView.Adapter<RoomListAdapter.VH> {
@@ -29,6 +31,8 @@ public final class RoomListAdapter extends RecyclerView.Adapter<RoomListAdapter.
     private OnStartDragListener startDragListener;
     private boolean canReorder = false;
     @Nullable
+    private ProfileId profileId;
+    @Nullable
     private SessionState sessionState;
 
     private final List<V1SharedRoom> items = new ArrayList<>();
@@ -37,7 +41,8 @@ public final class RoomListAdapter extends RecyclerView.Adapter<RoomListAdapter.
     public RoomListAdapter(OnRoomClick listener) {
         this.listener = listener;
     }
-    public void setSessionState(@Nullable SessionState state) {
+    public void setSessionState(@Nullable ProfileId profileId, @Nullable SessionState state) {
+        this.profileId = profileId;
         this.sessionState = state;
     }
 
@@ -89,6 +94,10 @@ public final class RoomListAdapter extends RecyclerView.Adapter<RoomListAdapter.
                 ? sessionState.resolveRoomName(room)
                 : (room.name() != null && !room.name().isEmpty() ? room.name() : "Direct Message");
         holder.b.tvRoomName.setText(displayName);
+        boolean isMuted = profileId != null
+                && new ClientPreferences(holder.itemView.getContext())
+                .isRoomMuted(profileId, room.id());
+        holder.b.ivRoomMuted.setVisibility(isMuted ? View.VISIBLE : View.GONE);
         holder.itemView.setOnClickListener(v -> listener.onRoomSelected(room));
         holder.itemView.setOnLongClickListener(v -> {
             if (longClickListener != null) {

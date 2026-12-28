@@ -126,7 +126,10 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         binding.rvRooms.setLayoutManager(new LinearLayoutManager(this));
         binding.rvRooms.setAdapter(roomAdapter);
         roomAdapter.setOnRoomLongClickListener((anchor, room) ->
-                ContextMenuHelper.showRoomMenu(this, anchor, activeProfile.profileId, room));
+                ContextMenuHelper.showRoomMenu(this, anchor, activeProfile.profileId, room, () -> {
+                    roomAdapter.notifyDataSetChanged();
+                    privateRoomAdapter.notifyDataSetChanged();
+                }));
         RoomDragReorderHelper.attach(
                 binding.rvRooms, roomAdapter, repo, () -> activeProfile != null ? activeProfile.profileId : null);
 
@@ -361,8 +364,8 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                     Comparator.comparingInt(r -> r.position() != null ? r.position() : 0);
             publicRooms.sort(byPos);
             privateRooms.sort(byPos);
-            roomAdapter.setSessionState(state);
-            privateRoomAdapter.setSessionState(state);
+            roomAdapter.setSessionState(activeProfile.profileId, state);
+            privateRoomAdapter.setSessionState(activeProfile.profileId, state);
             roomAdapter.setCanReorder(canRenameRoom);
             privateRoomAdapter.setCanReorder(canRenameRoom);
             roomAdapter.submitList(publicRooms);

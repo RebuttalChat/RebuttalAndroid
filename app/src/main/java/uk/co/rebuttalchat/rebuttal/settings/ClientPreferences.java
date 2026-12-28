@@ -6,6 +6,9 @@ import android.content.res.Configuration;
 
 import androidx.annotation.NonNull;
 
+import uk.co.rebuttalchat.java.protocol.RoomId;
+import uk.co.rebuttalchat.rebuttal.ProfileId;
+
 public final class ClientPreferences {
     private static final String PREFS = "rebuttal_settings";
     private static final String KEY_ONBOARDING_COMPLETE = "onboarding_complete";
@@ -169,4 +172,44 @@ public final class ClientPreferences {
 
     public int getStreamMaxFps() { return prefs.getInt(KEY_STREAM_FPS, 30); }
     public void setStreamMaxFps(int fps) { prefs.edit().putInt(KEY_STREAM_FPS, fps).apply(); }
+
+    private static String roomMuteKey(
+            @NonNull ProfileId profileId,
+            @NonNull RoomId roomId
+    ) {
+        return "room_mute_until_" + profileId + "_" + roomId;
+    }
+
+    public long getRoomMuteUntilMs(
+            @NonNull ProfileId profileId,
+            @NonNull RoomId roomId
+    ) {
+        String key = roomMuteKey(profileId, roomId);
+        long until = prefs.getLong(key, 0L);
+        if (until > 0L && until != Long.MAX_VALUE && until <= System.currentTimeMillis()) {
+            prefs.edit().remove(key).apply();
+            return 0L;
+        }
+        return until;
+    }
+
+    public boolean isRoomMuted(
+            @NonNull ProfileId profileId,
+            @NonNull RoomId roomId
+    ) {
+        return getRoomMuteUntilMs(profileId, roomId) > 0L;
+    }
+
+    public void setRoomMuteUntilMs(
+            @NonNull ProfileId profileId,
+            @NonNull RoomId roomId,
+            long untilEpochMs
+    ) {
+        String key = roomMuteKey(profileId, roomId);
+        if (untilEpochMs <= 0L) {
+            prefs.edit().remove(key).apply();
+        } else {
+            prefs.edit().putLong(key, untilEpochMs).apply();
+        }
+    }
 }

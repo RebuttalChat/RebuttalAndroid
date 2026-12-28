@@ -37,12 +37,25 @@ public final class ContextMenuHelper {
             @Nullable ProfileId profileId,
             @Nullable V1SharedRoom room
     ) {
+        showRoomMenu(ctx, anchor, profileId, room, null);
+    }
+
+    public static void showRoomMenu(
+            @NonNull Context ctx,
+            @NonNull View anchor,
+            @Nullable ProfileId profileId,
+            @Nullable V1SharedRoom room,
+            @Nullable Runnable onNotificationStateChanged
+    ) {
         if (profileId == null || room == null) {
             return;
         }
         SessionRepository repo = SessionRepository.getInstance(ctx);
         SessionState state = repo.getSessionState(profileId);
         PopupMenuBuilder menu = new PopupMenuBuilder(ctx, anchor);
+
+        menu.add(ctx.getString(R.string.room_notifications), () ->
+                RoomNotificationsSheet.show(ctx, profileId, room, onNotificationStateChanged));
 
         boolean isPrivate = room.owner() != null;
         boolean isOwner = isPrivate && state.myUserId != null && state.myUserId.equals(room.owner());

@@ -24,6 +24,16 @@
         android:layout_weight="1"
         android:textAppearance="?attr/textAppearanceBodyLarge" />
 
+    <ImageView
+        android:id="@+id/iv_room_muted"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_marginStart="6dp"
+        android:contentDescription="@string/room_muted_indefinitely"
+        android:src="@drawable/ic_notifications_off"
+        android:visibility="gone"
+        app:tint="?attr/colorOnSurfaceVariant" />
+
     <TextView
         android:id="@+id/tv_room_peer_count"
         android:layout_width="wrap_content"

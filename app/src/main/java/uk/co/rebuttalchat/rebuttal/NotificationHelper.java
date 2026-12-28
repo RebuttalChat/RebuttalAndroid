@@ -24,6 +24,7 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.app.Person;
+import androidx.core.app.RemoteInput;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.core.content.pm.ShortcutInfoCompat;
@@ -49,7 +50,10 @@ public final class NotificationHelper {
     public static final String CHANNEL_SERVICE = "rebuttal_connection_service";
     public static final String CHANNEL_ACTIVE_CALL = "rebuttal_active_call_v2";
     public static final String ACTION_MARK_SEEN = "uk.co.rebuttalchat.ACTION_MARK_SEEN";
+    public static final String ACTION_DIRECT_REPLY = "uk.co.rebuttalchat.ACTION_DIRECT_REPLY";
+    public static final String KEY_TEXT_REPLY = "key_text_reply";
     public static final String EXTRA_SEEN_IDX = "extra_seen_idx";
+    public static final String EXTRA_ROOM_NAME = "extra_room_name";
     public static final int SERVICE_NOTIF_ID = 1001;
     public static final int ACTIVE_CALL_NOTIF_ID = 1002;
 
@@ -344,31 +348,43 @@ public final class NotificationHelper {
         IconCompat bubbleIcon = buildBubbleIcon(ctx, profile, roomId, latestAvatar);
         publishRoomShortcut(ctx, profile, roomId, roomName, bubbleIcon);
 
-        Person me = new Person.Builder().setName("You").build();
+        Person me = new Person.Builder().setKey("me").setName("You").build();
         NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(me)
-                .setConversationTitle(roomName);
+                .setConversationTitle(roomName)
+                .setGroupConversation(true);
 
         String summaryText;
         if (mode == RoomNotifMode.COUNT_ONLY) {
             summaryText = unreadCount <= 1 ? "1 new message" : (unreadCount + " new messages");
-            style.addMessage(summaryText, latest.timestampMs(), new Person.Builder().setName(roomName).build());
+            style.addMessage(
+                    summaryText,
+                    latest.timestampMs(),
+                    new Person.Builder().setKey(roomId.toString()).setName(roomName).build()
+            );
         } else {
             summaryText = latest.senderName() + ": " + latest.content();
             Person.Builder senderBuilder = new Person.Builder().setName(latest.senderName());
-            if (latest.userId() != null) {
-                senderBuilder.setKey(latest.userId().toString());
-            }
+            senderBuilder.setKey(latest.userId() != null ? latest.userId().toString() : latest.senderName());
             if (latestAvatar != null) {
                 senderBuilder.setIcon(IconCompat.createWithBitmap(latestAvatar));
             }
-            style.addMessage(latest.content(), latest.timestampMs(), senderBuilder.build());
+            NotificationCompat.MessagingStyle.Message styleMsg =
+                    new NotificationCompat.MessagingStyle.Message(
+                            latest.content(), latest.timestampMs(), senderBuilder.build());
+            Uri mediaUri = loadMediaPreviewUri(ctx, profile, roomId, latest.mediaPreviewPath());
+            if (mediaUri != null) {
+                styleMsg.setData("image/png", mediaUri);
+            }
+            style.addMessage(styleMsg);
         }
+
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
                 .setSmallIcon(R.drawable.ic_notification_generic)
                 .setContentTitle(roomName)
                 .setContentText(summaryText)
                 .setStyle(style)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setGroup("conv_" + profile.profileId + "_" + roomId)
                 .setNumber(Math.max(1, unreadCount))
                 .setAutoCancel(true)
@@ -377,9 +393,11 @@ public final class NotificationHelper {
         if (latestAvatar != null) {
             builder.setLargeIcon(latestAvatar);
         }
+        builder.addAction(buildDirectReplyAction(ctx, profile, roomId, roomName, latest.idx()));
         if (latest.idx() >= 0) {
             builder.addAction(buildMarkSeenAction(ctx, profile, roomId, latest.idx()));
         }
+
         if (new ClientPreferences(ctx).isChatBubblesEnabled()) {
             Intent bubbleIntent = new Intent(ctx, BubbleChatActivity.class);
             bubbleIntent.setAction("uk.co.rebuttalchat.BUBBLE_" + profile.profileId + "_" + roomId);
@@ -417,14 +435,20 @@ public final class NotificationHelper {
         PendingIntent pi = buildOpenRoomPendingIntent(ctx, profile, roomId);
 
         UnreadEntry latest = pingEntries.get(pingEntries.size() - 1);
-        Person me = new Person.Builder().setName("You").build();
+        Person me = new Person.Builder().setKey("me").setName("You").build();
         NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(me)
-                .setConversationTitle(roomName + " (Pings)");
+                .setConversationTitle(roomName + " (Pings)")
+                .setGroupConversation(true);
 
         int start = Math.max(0, pingEntries.size() - 5);
         for (int i = start; i < pingEntries.size(); i++) {
             UnreadEntry e = pingEntries.get(i);
-            style.addMessage(e.content(), e.timestampMs(), new Person.Builder().setName(e.senderName()).build());
+            String senderKey = e.userId() != null ? e.userId().toString() : e.senderName();
+            style.addMessage(
+                    e.content(),
+                    e.timestampMs(),
+                    new Person.Builder().setKey(senderKey).setName(e.senderName()).build()
+            );
         }
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
@@ -432,9 +456,14 @@ public final class NotificationHelper {
                 .setContentTitle(roomName)
                 .setContentText(latest.senderName() + ": " + latest.content())
                 .setStyle(style)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setNumber(pingEntries.size())
                 .setAutoCancel(true)
-                .setContentIntent(pi);
+                .setContentIntent(pi)
+                .addAction(buildDirectReplyAction(ctx, profile, roomId, roomName, latest.idx()));
+        if (latest.idx() >= 0) {
+            builder.addAction(buildMarkSeenAction(ctx, profile, roomId, latest.idx()));
+        }
 
         safeNotify(ctx, notifId, builder.build());
     }
@@ -475,7 +504,12 @@ public final class NotificationHelper {
         NotificationManagerCompat nm = NotificationManagerCompat.from(ctx);
         nm.cancel(roomLatestNotifId(profile, roomId));
         nm.cancel(roomPingsNotifId(profile, roomId));
+        File cachedPreview = new File(ctx.getCacheDir(), "notif_media_" + (profile.profileId + "_" + roomId).hashCode() + ".png");
+        if (cachedPreview.exists()) {
+            cachedPreview.delete();
+        }
     }
+
 
     public static void clearRoomPingsNotification(Context ctx, Profile profile, RoomId roomId) {
         if (profile == null || roomId == null) {
@@ -483,8 +517,6 @@ public final class NotificationHelper {
         }
         NotificationManagerCompat.from(ctx).cancel(roomPingsNotifId(profile, roomId));
     }
-
-
 
     public static void notifyVoiceStarted(
             Context ctx, @NonNull Profile profile, @NonNull RoomId roomId, @NonNull String roomName, @NonNull String starterName) {
@@ -586,10 +618,55 @@ public final class NotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
     }
+    @Nullable
+    private static Uri loadMediaPreviewUri(
+            @NonNull Context ctx,
+            @NonNull Profile profile,
+            @NonNull RoomId roomId,
+            @Nullable String rawMediaPath
+    ) {
+        if (rawMediaPath == null || rawMediaPath.isEmpty() || Looper.myLooper() == Looper.getMainLooper()) {
+            return null;
+        }
+        String url = ProfileCache.resolveServerUrl(profile, rawMediaPath);
+        if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            return null;
+        }
+        try {
+            Bitmap bmp = Glide.with(ctx.getApplicationContext())
+                    .asBitmap()
+                    .load(url)
+                    .fitCenter()
+                    .submit(512, 512)
+                    .get();
+            if (bmp == null) {
+                return null;
+            }
+            String safeName = "notif_media_" + (profile.profileId + "_" + roomId).hashCode() + ".png";
+            File outFile = new File(ctx.getCacheDir(), safeName);
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                bmp.compress(Bitmap.CompressFormat.PNG, 90, fos);
+            }
+            Uri contentUri = FileProvider.getUriForFile(
+                    ctx,
+                    ctx.getPackageName() + ".fileprovider",
+                    outFile
+            );
+            ctx.grantUriPermission(
+                    "com.android.systemui",
+                    contentUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+            );
+            return contentUri;
+        } catch (Exception e) {
+            Log.w("Notif", "Failed to attach media preview to notification", e);
+            return null;
+        }
+    }
 
     private static Bitmap loadAvatarBitmap(
             Context ctx, @NonNull Profile profile, @Nullable UserId userId, @Nullable String avatarUrlOverride) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
+if (Looper.myLooper() == Looper.getMainLooper()) {
             return null;
         }
         String url = (avatarUrlOverride != null && !avatarUrlOverride.isEmpty())
@@ -670,6 +747,41 @@ public final class NotificationHelper {
             cachedIcon.delete();
         }
     }
+    private static NotificationCompat.Action buildDirectReplyAction(
+            @NonNull Context ctx,
+            @NonNull Profile profile,
+            @NonNull RoomId roomId,
+            @NonNull String roomName,
+            long highestIdx
+    ) {
+        RemoteInput remoteInput = new RemoteInput.Builder(KEY_TEXT_REPLY)
+                .setLabel(ctx.getString(R.string.reply))
+                .build();
+
+        Intent intent = new Intent(ctx, DirectReplyReceiver.class)
+                .setAction(ACTION_DIRECT_REPLY)
+                .putExtra(MainActivity.EXTRA_PROFILE_ID, profile.profileId.toString())
+                .putExtra(MainActivity.EXTRA_ROOM_ID, roomId.toString())
+                .putExtra(EXTRA_ROOM_NAME, roomName)
+                .putExtra(EXTRA_SEEN_IDX, highestIdx);
+
+        int reqCode = ("direct_reply_" + profile.profileId + "_" + roomId).hashCode();
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, reqCode, intent, flags);
+
+        return new NotificationCompat.Action.Builder(
+                R.drawable.ic_notification_generic,
+                ctx.getString(R.string.reply),
+                pi
+        )
+                .addRemoteInput(remoteInput)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .setShowsUserInterface(false)
+                .setAllowGeneratedReplies(true)
+                .build();
+    }
+
     private static NotificationCompat.Action buildMarkSeenAction(
             @NonNull Context ctx, @NonNull Profile profile, @NonNull RoomId roomId, long highestIdx) {
         Intent intent = new Intent(ctx, MarkSeenReceiver.class)
@@ -684,7 +796,37 @@ public final class NotificationHelper {
                 R.drawable.ic_notification_generic,
                 ctx.getString(R.string.mark_as_seen),
                 pi
-        ).build();
+        )
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                .setShowsUserInterface(false)
+                .build();
     }
 
+    public static void acknowledgeDirectReply(
+            @NonNull Context ctx,
+            @NonNull Profile profile,
+            @NonNull RoomId roomId,
+            @NonNull String roomName,
+            @NonNull String replyText
+    ) {
+        String channelId = ensureRoomLatestChannel(ctx, profile, roomId, roomName);
+        int notifId = roomLatestNotifId(profile, roomId);
+        Person me = new Person.Builder().setKey("me").setName("You").build();
+        NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(me)
+                .setConversationTitle(roomName)
+                .setGroupConversation(true)
+                .addMessage(replyText, System.currentTimeMillis(), me);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, channelId)
+                .setSmallIcon(R.drawable.ic_notification_generic)
+                .setContentTitle(roomName)
+                .setContentText(replyText)
+                .setStyle(style)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setSilent(true)
+                .setAutoCancel(true)
+                .setContentIntent(buildOpenRoomPendingIntent(ctx, profile, roomId));
+
+        safeNotify(ctx, notifId, builder.build());
+    }
 }

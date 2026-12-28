@@ -25,9 +25,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 
 import uk.co.rebuttalchat.java.protocol.ConnId;
@@ -780,11 +782,22 @@ public final class RebuttalConnectionService extends Service {
         RoomId roomId = seen.ref().roomId();
         long idx = seen.ref().idx();
         mc.session.state.updateUserSeen(roomId, seen.userId(), idx);
-        if (seen.userId().equals(mc.session.state.myUserId)) {
+        UserId selfId = mc.session.state.myUserId != null
+                ? mc.session.state.myUserId
+                : mc.profile.userId;
+        if (seen.userId().equals(selfId)) {
             roomCache.markRoomSeenUpTo(mc.profile.profileId, roomId, idx);
             roomCache.markRoomNotifiedUpTo(mc.profile.profileId, roomId, idx);
-            mc.session.unreadByRoom.remove(roomId);
-            NotificationHelper.clearRoomNotification(this, mc.profile, roomId);
+            List<UnreadEntry> queue = mc.session.unreadByRoom.get(roomId);
+            if (queue != null) {
+                queue.removeIf(e -> e.idx() <= idx);
+                if (queue.isEmpty()) {
+                    mc.session.unreadByRoom.remove(roomId);
+                }
+            }
+            if (!mc.session.unreadByRoom.containsKey(roomId)) {
+                NotificationHelper.clearRoomNotification(this, mc.profile, roomId);
+            }
         }
     }
 
@@ -1017,7 +1030,11 @@ public final class RebuttalConnectionService extends Service {
         UnreadEntry latestOther = null;
         int otherCount = 0;
 
+        long lastSeenIdx = roomCache.getLastSeenIdx(profileId, roomId);
         for (V1SharedMessageReal msg : messages) {
+            if (msg.ref().idx() <= lastSeenIdx) {
+                continue;
+            }
             if (msg.userId() != null && msg.userId().equals(state.myUserId)) {
                 continue;
             }
@@ -1049,6 +1066,31 @@ public final class RebuttalConnectionService extends Service {
         }
     }
 
+    @Nullable
+    private static String resolveFirstMediaPreviewPath(@NonNull V1SharedMessageReal real) {
+        List<V1SharedUpload> atts = real.attachment();
+        if (atts == null || atts.isEmpty()) {
+            return null;
+        }
+        for (V1SharedUpload att : atts) {
+            if (att == null) {
+                continue;
+            }
+            String mime = att.mimeType() != null ? att.mimeType().toLowerCase(Locale.ROOT) : "";
+            if (mime.startsWith("audio/")) {
+                continue;
+            }
+            if (att.thumbnail() != null && !att.thumbnail().isEmpty()) {
+                return att.thumbnail();
+            }
+            if (mime.startsWith("image/") && att.path() != null && !att.path().isEmpty()) {
+                return att.path();
+            }
+        }
+
+        return null;
+    }
+
     private boolean enqueueMessageNotification(ManagedConnection mc, RoomId roomId, V1SharedMessageReal real) {
         if (real == null) {
             return false;
@@ -1072,11 +1114,12 @@ public final class RebuttalConnectionService extends Service {
         String preview = (real.text() != null && !real.text().isEmpty())
                 ? real.text()
                 : (!real.attachment().isEmpty() ? "[Attachment]" : (!real.url().isEmpty() ? real.url().get(0) : "[Message]"));
+        String mediaPreviewPath = resolveFirstMediaPreviewPath(real);
         boolean isMention = state.myUserId != null
                 && real.tags() != null
                 && real.tags().contains(state.myUserId);
         List<UnreadEntry> queue =
-                mc.session.unreadByRoom.computeIfAbsent(roomId, k -> new ArrayList<>());
+                mc.session.unreadByRoom.computeIfAbsent(roomId, k -> new CopyOnWriteArrayList<>());
 
         queue.add(new UnreadEntry(
                 real.ref().idx(),
@@ -1084,6 +1127,7 @@ public final class RebuttalConnectionService extends Service {
                 webhookAvatar,
                 senderName,
                 preview,
+                mediaPreviewPath,
                 System.currentTimeMillis(),
                 isMention
         ));

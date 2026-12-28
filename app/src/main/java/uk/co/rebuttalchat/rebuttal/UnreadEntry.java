@@ -1,5 +1,7 @@
 package uk.co.rebuttalchat.rebuttal;
 
+import androidx.annotation.Nullable;
+
 import uk.co.rebuttalchat.java.protocol.UserId;
 
 /**
@@ -16,6 +18,7 @@ public record UnreadEntry(
         String avatarUrlOverride,
         String senderName,
         String content,
+        @Nullable String mediaPreviewPath,
         long timestampMs,
         boolean isMention
 ) {}

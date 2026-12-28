@@ -60,7 +60,6 @@ tasks.named("preBuild") {
 dependencies {
     implementation(files(packageProtocolJar.flatMap { it.archiveFile }))
     implementation(libs.activity.ktx)
-
     implementation(libs.appcompat)
     implementation(libs.constraintlayout)
     implementation(libs.androidx.drawerlayout)
@@ -73,6 +72,9 @@ dependencies {
     implementation(libs.androidx.emoji2.emojipicker)
     implementation(libs.material)
     implementation(libs.touchimageview)
+    implementation(libs.androidx.car.app)
+    implementation(libs.androidx.car.app.projected)
+    implementation(libs.androidx.car.app.automotive)
     testImplementation(libs.junit)
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(libs.ext.junit)

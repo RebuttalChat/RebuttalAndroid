@@ -301,4 +301,14 @@
     <string name="direct_message">Direct Message</string>
     <string name="direct_call">Direct Call</string>
     <string name="onboard_project_url">https://github.com/RebuttalChat</string>
+    <string name="reply">Reply</string>
+    <string name="app">App</string>
+    <string name="car_mode">Car Mode</string>
+    <string name="car_page_previous">Previous</string>
+    <string name="car_page_more">More</string>
+    <string name="car_voice_call">Voice Call</string>
+    <string name="car_active_call_subtitle">Active call — tap for controls</string>
+    <string name="car_room_at_server">%1$s @ %2$s</string>
+    <string name="car_call_user_at_server">Call %1$s @ %2$s</string>
+    <string name="car_participant_muted">%1$s (%2$s)</string>
 </resources>

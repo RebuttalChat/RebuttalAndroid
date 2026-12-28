@@ -311,4 +311,8 @@
     <string name="car_room_at_server">%1$s @ %2$s</string>
     <string name="car_call_user_at_server">Call %1$s @ %2$s</string>
     <string name="car_participant_muted">%1$s (%2$s)</string>
+    <string name="discard_voice_note">Discard voice note</string>
+    <string name="recording_voice_note">Recording…</string>
+    <string name="mic_permission_required_voice_note">Microphone permission is required to record voice notes</string>
+    <string name="attribution_voice_label">Voice calls and voice notes</string>
 </resources>

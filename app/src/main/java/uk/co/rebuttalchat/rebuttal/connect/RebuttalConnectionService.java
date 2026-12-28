@@ -714,16 +714,15 @@ public final class RebuttalConnectionService extends Service {
         } else if (packet instanceof V1StcUpdateDevices d) {
             state.devices = d.devices();
         } else if (packet instanceof V1StcUpdateUploads up) {
-            boolean isOwnUploads = up.userId() == null
-                    || (state.myUserId != null && state.myUserId.equals(up.userId()));
+            boolean isOwnUploads = state.myUserId != null && state.myUserId.equals(up.userId());
             if (isOwnUploads) {
-                List<V1SharedUpload> list = up.uploads() != null ? List.copyOf(up.uploads()) : List.of();
+                List<V1SharedUpload> list = List.copyOf(up.uploads());
                 state.myUploads = list;
                 state.uploadsLoaded = true;
                 roomCache.updateUploads(mc.profile, list);
             }
             repo.dispatchEvent(new SessionEvent.UploadsReady(
-                    mc.profile.profileId, up.userId(), up.uploads() != null ? up.uploads() : List.of()));
+                    mc.profile.profileId, up.userId(), up.uploads()));
         } else if (packet instanceof V1StcMessageReacts react) {
             handleMessageReactsUpdated(mc, react);
         } else if (packet instanceof V1StcSeen seen) {
@@ -734,7 +733,7 @@ public final class RebuttalConnectionService extends Service {
             mc.profile.serverName = srv.name();
             mc.profile.serverMotd = srv.message();
             mc.profile.serverIconUrl = srv.img();
-            roomCache.setServerIconUrl(mc.profile.profileId, srv.img() != null ? srv.img() : "");
+            roomCache.setServerIconUrl(mc.profile.profileId, srv.img());
             profileStore.save(mc.profile);
         }
         repo.dispatchStateUpdated(mc.profile, state);
@@ -764,7 +763,7 @@ public final class RebuttalConnectionService extends Service {
                 continue;
             }
             String reactorName = state.findUserName(reactorId);
-            if (reactorName == null || reactorName.isEmpty()) {
+            if (reactorName.isEmpty()) {
                 reactorName = roomCache.getUserName(profileId, reactorId);
             }
             if (reactorName == null || reactorName.isEmpty()) {
@@ -832,8 +831,7 @@ public final class RebuttalConnectionService extends Service {
         }
         Set<RoomId> currentVoiceActive = new HashSet<>();
         for (V1SharedRoom room : r.roomList()) {
-            if (room.type() == V1SharedRoomType.VOICE
-                    && room.peers() != null && !room.peers().isEmpty()) {
+            if (room.type() == V1SharedRoomType.VOICE && !room.peers().isEmpty()) {
                 currentVoiceActive.add(room.id());
             }
         }
@@ -860,13 +858,12 @@ public final class RebuttalConnectionService extends Service {
         Long watermark = mc.session.catchupWatermarkByRoom.get(roomId);
         List<V1SharedMessageReal> messages = textBatch.messages();
         ProfileId profileId = mc.profile.profileId;
-        if (messages != null && !messages.isEmpty()) {
+        if (!messages.isEmpty()) {
             roomCache.cacheRoomMessages(profileId, roomId, messages, textBatch.segment());
         }
 
         long batchMaxIdx = -1;
         Long batchMinIdx = null;
-        assert messages != null;
         for (V1SharedMessageReal m : messages) {
             long idx = m.ref().idx();
             if (idx > batchMaxIdx) {
@@ -943,7 +940,7 @@ public final class RebuttalConnectionService extends Service {
             if (next.type() != V1SharedRoomType.VOICE) {
                 continue;
             }
-            List<PeerId> nextPeers = next.peers() != null ? next.peers() : List.of();
+            List<PeerId> nextPeers = next.peers();
             if (nextPeers.isEmpty()) {
                 continue;
             }
@@ -968,7 +965,7 @@ public final class RebuttalConnectionService extends Service {
             int prevCount = 0;
             for (V1SharedRoom prev : oldRooms) {
                 if (prev.id().equals(next.id())) {
-                    prevCount = prev.peers() != null ? prev.peers().size() : 0;
+                    prevCount = prev.peers().size();
                     break;
                 }
             }
@@ -985,9 +982,6 @@ public final class RebuttalConnectionService extends Service {
 
     private void handleIncomingMessageNotification(ManagedConnection mc, V1StcSendMessage sent) {
         V1SharedMessageReal real = sent.message();
-        if (real == null) {
-            return;
-        }
         ProfileId profileId = mc.profile.profileId;
         RoomId roomId = real.ref().roomId();
         roomCache.cacheRoomMessages(profileId, roomId, List.of(real), null);
@@ -1061,9 +1055,7 @@ public final class RebuttalConnectionService extends Service {
             otherCount++;
             latestOther = entry;
 
-            boolean isMention = state.myUserId != null
-                    && msg.tags() != null
-                    && msg.tags().contains(state.myUserId);
+            boolean isMention = state.myUserId != null && msg.tags().contains(state.myUserId);
             if (isMention) {
                 pingEntries.add(entry);
             }

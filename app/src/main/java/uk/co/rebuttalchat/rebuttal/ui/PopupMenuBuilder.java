@@ -51,7 +51,7 @@ public final class PopupMenuBuilder {
         }
         for (V1SharedContextMenu item : items) {
             String perm = item.permissionRequired();
-            if (perm != null && !perm.isEmpty() && !state.hasPerm(perm)) {
+            if (!perm.isEmpty() && !state.hasPerm(perm)) {
                 continue;
             }
             add(item.label(), () ->

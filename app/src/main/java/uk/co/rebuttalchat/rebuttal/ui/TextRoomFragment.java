@@ -910,10 +910,10 @@ public final class TextRoomFragment extends Fragment
         } else {
             pendingReplies.put(idx, msg.ref());
             SessionState state = repo.getSessionState(profileId);
-            String author = (msg.userName() != null && !msg.userName().isEmpty())
+            String author = !msg.userName().isEmpty()
                     ? msg.userName()
-                    : (msg.userId() != null ? state.findUserName(msg.userId()) : getString(R.string.system_sender));
-            String rawText = msg.text() != null ? msg.text() : "";
+                    : msg.userId() != null ? state.findUserName(msg.userId()) : getString(R.string.system_sender);
+            String rawText = msg.text();
             int nl = rawText.indexOf('\n');
             int cr = rawText.indexOf('\r');
             int cut = (nl >= 0 && cr >= 0) ? Math.min(nl, cr) : Math.max(nl, cr);
@@ -967,7 +967,7 @@ public final class TextRoomFragment extends Fragment
                     requireContext(), repo, profileId, msg.ref());
             case COPY_TEXT -> {
                 String text = msg.text();
-                if (text != null && !text.isEmpty()) {
+                if (!text.isEmpty()) {
                     ClipboardManager cm =
                             (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) {

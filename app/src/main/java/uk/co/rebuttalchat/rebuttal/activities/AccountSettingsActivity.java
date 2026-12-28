@@ -382,7 +382,7 @@ public final class AccountSettingsActivity extends BaseThemedActivity
 
             String thisDevice = getString(R.string.this_device_postfix);
             String deviceName = getString(R.string.device_name, meta.device().client() , meta.device().os());
-            if (Boolean.TRUE.equals(meta.isCurrent())) {
+            if (meta.isCurrent()) {
                 deviceName += thisDevice;
             }
 
@@ -391,12 +391,10 @@ public final class AccountSettingsActivity extends BaseThemedActivity
             title.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall);
             row.addView(title);
 
-            String lastSeen = meta.lastSeen() != null
-                    ? DateFormat.getMediumDateFormat(this).format(new Date(meta.lastSeen()))
-                    : getString(R.string.unknown);
-            String trustedAt = meta.trustedAt() != null ? DateFormat.getMediumDateFormat(this).format(new Date(meta.trustedAt())) : getString(R.string.unknown);
+            String lastSeen = DateFormat.getMediumDateFormat(this).format(new Date(meta.lastSeen()));
+            String trustedAt = DateFormat.getMediumDateFormat(this).format(new Date(meta.trustedAt()));
 
-            String online = (Boolean.TRUE.equals(meta.online()) ? getString(R.string.online) : getString(R.string.offline));
+            String online = (meta.online() ? getString(R.string.online) : getString(R.string.offline));
 
             String status = getString(R.string.device_status, trustedAt, lastSeen, online);
 
@@ -405,7 +403,7 @@ public final class AccountSettingsActivity extends BaseThemedActivity
             sub.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
             row.addView(sub);
 
-            if (!Boolean.TRUE.equals(meta.isCurrent())) {
+            if (!meta.isCurrent()) {
                 LinearLayout actions = new LinearLayout(this);
                 actions.setOrientation(LinearLayout.HORIZONTAL);
                 actions.setGravity(Gravity.END);

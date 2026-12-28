@@ -352,15 +352,9 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             binding.btnAddPrivateRoom.setVisibility(canCreatePrivate ? View.VISIBLE : View.GONE);
             List<V1SharedRoom> publicRooms = new ArrayList<>();
             List<V1SharedRoom> privateRooms = new ArrayList<>();
-            for (V1SharedRoom r : state.rooms) {
-                if (r.owner() != null) {
-                    privateRooms.add(r);
-                } else {
-                    publicRooms.add(r);
-                }
-            }
+            privateRooms.addAll(state.rooms);
             Comparator<V1SharedRoom> byPos =
-                    Comparator.comparingInt(r -> r.position() != null ? r.position() : 0);
+                    Comparator.comparingInt(V1SharedRoom::position);
             publicRooms.sort(byPos);
             privateRooms.sort(byPos);
             roomAdapter.setSessionState(activeProfile.profileId, state);
@@ -500,7 +494,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
         );
         NotificationHelper.clearRoomNotification(this, activeProfile, room.id());
         SessionState st = repo.getSessionState(boundProfileId);
-        binding.topAppBar.setTitle(st != null ? st.resolveRoomName(room) : room.name());
+        binding.topAppBar.setTitle(st.resolveRoomName(room));
         binding.emptyCenterPlaceholder.setVisibility(View.GONE);
         binding.roomFragmentContainer.setVisibility(View.VISIBLE);
         binding.drawerLayout.closeDrawer(GravityCompat.START);
@@ -730,9 +724,6 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             return;
         }
         SessionState state = repo.getSessionState(activeProfile.profileId);
-        if (state == null) {
-            return;
-        }
         V1SharedRoom targetRoom = state.findRoom(targetRoomId);
         if (targetRoom == null) {
             return;
@@ -773,7 +764,7 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             return;
         }
         SessionState state = repo.getSessionState(activeProfile.profileId);
-        if (state == null || state.rooms.isEmpty()) {
+        if (state.rooms.isEmpty()) {
             return;
         }
         if (pendingDestinationRoomId != null && state.findRoom(pendingDestinationRoomId) != null) {

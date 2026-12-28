@@ -132,7 +132,7 @@ final class GalleryAdapter extends RecyclerView.Adapter<GalleryAdapter.PageViewH
                     OkHttpClient client = getOrCreateVideoClient();
                     Request req = new Request.Builder().url(item.imageUrl()).build();
                     try (Response resp = client.newCall(req).execute()) {
-                        if (!resp.isSuccessful() || resp.body() == null) {
+                        if (!resp.isSuccessful()) {
                             throw new IOException("HTTP " + resp.code());
                         }
                         File tmpFile = new File(cacheDir, cachedVideo.getName() + ".tmp");

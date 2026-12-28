@@ -227,17 +227,14 @@ public final class CarHomeScreen extends Screen
                 if (room.type() != V1SharedRoomType.VOICE) {
                     continue;
                 }
-                int peers = room.peers() != null ? room.peers().size() : 0;
+                int peers = room.peers().size();
                 String subtitle = getCarContext().getResources().getQuantityString(
                         R.plurals.voice_participant_count, peers, peers);
                 String roomName = state.resolveRoomName(room);
-                boolean isPrivate1on1 = room.owner() != null
-                        && (room.name() == null || room.name().trim().isEmpty())
-                        && room.members() != null
-                        && room.members().size() <= 2;
+                boolean isPrivate1on1 = room.name().trim().isEmpty() && room.members().size() <= 2;
                 if (isPrivate1on1) {
                     for (UserId memberId : room.members()) {
-                        if (memberId != null && !memberId.equals(state.myUserId)) {
+                        if (!memberId.equals(state.myUserId)) {
                             usersWithPrivateVoiceRoom.add(memberId);
                         }
                     }

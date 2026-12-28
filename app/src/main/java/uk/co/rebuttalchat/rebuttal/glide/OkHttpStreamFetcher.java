@@ -48,14 +48,12 @@ public final class OkHttpStreamFetcher implements DataFetcher<InputStream> {
                 Log.e("GlideFetch", "onResponse");
 
                 ResponseBody body = response.body();
-                if (response.isSuccessful() && body != null) {
+                if (response.isSuccessful()) {
                     responseBody = body;
                     stream = body.byteStream();
                     callback.onDataReady(stream);
                 } else {
-                    if (body != null) {
-                        body.close();
-                    }
+                    body.close();
                     callback.onLoadFailed(new IOException("HTTP " + response.code()));
                 }
             }

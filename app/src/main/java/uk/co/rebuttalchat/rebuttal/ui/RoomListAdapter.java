@@ -92,7 +92,7 @@ public final class RoomListAdapter extends RecyclerView.Adapter<RoomListAdapter.
                 isVoice ? R.drawable.ic_room_voice : R.drawable.ic_room_text);
         String displayName = sessionState != null
                 ? sessionState.resolveRoomName(room)
-                : (room.name() != null && !room.name().isEmpty() ? room.name() : "Direct Message");
+                : !room.name().isEmpty() ? room.name() : "Direct Message";
         holder.b.tvRoomName.setText(displayName);
         boolean isMuted = profileId != null
                 && new ClientPreferences(holder.itemView.getContext())
@@ -106,7 +106,7 @@ public final class RoomListAdapter extends RecyclerView.Adapter<RoomListAdapter.
             }
             return false;
         });
-        int peerCount = room.peers() != null ? room.peers().size() : 0;
+        int peerCount = room.peers().size();
         if (isVoice && peerCount > 0) {
             holder.b.tvRoomPeerCount.setVisibility(View.VISIBLE);
             holder.b.tvRoomPeerCount.setText(String.valueOf(peerCount));

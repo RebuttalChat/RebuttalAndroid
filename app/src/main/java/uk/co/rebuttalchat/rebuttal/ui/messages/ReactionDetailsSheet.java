@@ -30,7 +30,7 @@ final class ReactionDetailsSheet {
             @Nullable SessionState sessionState,
             @NonNull Function<UserId, String> avatarUrlResolver
     ) {
-        Map<UserId, String> entries = (msg.reacts() != null) ? msg.reacts().entries() : Collections.emptyMap();
+        Map<UserId, String> entries = msg.reacts().entries();
         if (entries.isEmpty()) {
             return;
         }

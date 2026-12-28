@@ -494,7 +494,7 @@ public final class SessionRepository {
 
         try (Response response = uploadClient.newCall(request).execute()) {
             int code = response.code();
-            String respBody = response.body() != null ? response.body().string() : "";
+            String respBody = response.body().string();
 
             if (response.isSuccessful()) {
                 V1SharedUpload uploaded =
@@ -633,7 +633,7 @@ public final class SessionRepository {
             inFlightUploadReqId.remove(profileId);
         }
         String uploadedPath = (upload != null) ? upload.path() : null;
-        if (upload != null && uploadedPath != null && !uploadedPath.isEmpty()) {
+        if (upload != null && !uploadedPath.isEmpty()) {
             completedUploadByReqId.put(reqId, upload);
         }
         SessionState state = getSessionState(profileId);

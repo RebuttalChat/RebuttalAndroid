@@ -54,7 +54,7 @@ public final class MessageContextMenuHelper {
         }
 
         String text = msg.text();
-        if (text != null && !text.isEmpty()) {
+        if (!text.isEmpty()) {
             menu.add(ctx.getString(R.string.copy_text), () -> {
                 ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
@@ -68,7 +68,7 @@ public final class MessageContextMenuHelper {
         menu.add(ctx.getString(R.string.add_reaction), () ->
                 showEmojiReactionPicker(ctx, repo, profileId, ref));
 
-        String myReaction = (state.myUserId != null && msg.reacts() != null)
+        String myReaction = state.myUserId != null
                 ? msg.reacts().entries().get(state.myUserId)
                 : null;
         if (myReaction != null && !myReaction.isEmpty()) {
@@ -93,7 +93,7 @@ public final class MessageContextMenuHelper {
                     ));
         }
 
-        if (state.contextMenus != null && state.contextMenus.message() != null) {
+        if (state.contextMenus != null) {
             String value = ref.roomId() + ":" + ref.idx();
             menu.appendPluginItems(state, state.contextMenus.message(), V1SharedContextType.MESSAGE, value, repo, profileId);
         }
@@ -111,28 +111,20 @@ public final class MessageContextMenuHelper {
                 ctx,
                 ctx.getString(R.string.edit_message),
                 ctx.getString(R.string.edit_message),
-                msg.text() != null ? msg.text() : "",
+                msg.text(),
                 ctx.getString(R.string.save),
                 newText -> {
                     V1SharedMessageUpdate.Builder b = V1SharedMessageUpdate.builder(msg.ref()).text(newText);
-                    if (msg.url() != null) {
-                        b.url(msg.url());
-                    }
-                    if (msg.tags() != null) {
-                        b.tags(msg.tags());
-                    }
-                    if (msg.attachment() != null) {
-                        List<String> attachmentPaths = new ArrayList<>(msg.attachment().size());
-                        for (V1SharedUpload upload : msg.attachment()) {
-                            if (upload.path() != null && !upload.path().isEmpty()) {
-                                attachmentPaths.add(upload.path());
-                            }
+                    b.url(msg.url());
+                    b.tags(msg.tags());
+                    List<String> attachmentPaths = new ArrayList<>(msg.attachment().size());
+                    for (V1SharedUpload upload : msg.attachment()) {
+                        if (!upload.path().isEmpty()) {
+                            attachmentPaths.add(upload.path());
                         }
-                        b.attachment(attachmentPaths);
                     }
-                    if (msg.reply() != null) {
-                        b.reply(msg.reply());
-                    }
+                    b.attachment(attachmentPaths);
+                    b.reply(msg.reply());
                     repo.dispatch(new SessionAction.EditMessage(profileId, b.build()));
                 }
         );
@@ -149,7 +141,7 @@ public final class MessageContextMenuHelper {
 
         b.emojiPickerView.setOnEmojiPickedListener(emojiViewItem -> {
             String emoji = emojiViewItem.getEmoji();
-            if (emoji != null && !emoji.isEmpty()) {
+            if (!emoji.isEmpty()) {
                 repo.dispatch(new SessionAction.ReactMessage(profileId, ref, emoji));
             }
             sheet.dismiss();

@@ -150,18 +150,18 @@ public final class SessionState {
 
     @NonNull
     public String resolveRoomName(@NonNull V1SharedRoom room) {
-        if (room.name() != null && !room.name().trim().isEmpty()) {
+        if (!room.name().trim().isEmpty()) {
             return room.name();
         }
         List<UserId> members = room.members();
-        if (members != null && !members.isEmpty()) {
+        if (!members.isEmpty()) {
             List<String> names = new ArrayList<>();
             for (UserId memberId : members) {
-                if (memberId == null || (myUserId != null && memberId.equals(myUserId))) {
+                if (memberId == null || (memberId.equals(myUserId))) {
                     continue;
                 }
                 String resolved = findUserName(memberId);
-                if (resolved != null && !resolved.isEmpty()) {
+                if (!resolved.isEmpty()) {
                     names.add(resolved);
                 }
             }

@@ -67,7 +67,7 @@ public final class PendingActionOutbox {
         return true;
     }
 
-    public synchronized boolean enqueueMessage(
+    public synchronized void enqueueMessage(
             @NonNull SessionAction.SendMessage sendMessage,
             @Nullable SessionState state
     ) {
@@ -81,7 +81,6 @@ public final class PendingActionOutbox {
                 sendMessage.reqId()
         ));
         saveList(profileId, current);
-        return true;
     }
 
     public synchronized UploadOutcomeResult recordUploadOutcome(
@@ -234,14 +233,13 @@ public final class PendingActionOutbox {
         return listForProfile(profileId).size();
     }
 
-    public synchronized boolean removeAction(@NonNull ProfileId profileId, @NonNull String actionId) {
+    public synchronized void removeAction(@NonNull ProfileId profileId, @NonNull String actionId) {
         deleteStagedFile(profileId, actionId);
         List<PendingAction> current = new ArrayList<>(listForProfile(profileId));
         boolean removed = current.removeIf(a -> actionId.equals(a.actionId()));
         if (removed) {
             saveList(profileId, current);
         }
-        return removed;
     }
 
     public synchronized void clearProfile(@NonNull ProfileId profileId) {
@@ -746,7 +744,7 @@ public final class PendingActionOutbox {
         }
         if (state != null) {
             V1SharedRoom r = state.findRoom(roomId);
-            if (r != null && r.name() != null) {
+            if (r != null) {
                 return "#" + r.name();
             }
         }

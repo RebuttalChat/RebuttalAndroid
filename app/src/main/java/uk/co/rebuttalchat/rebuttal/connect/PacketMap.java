@@ -149,7 +149,7 @@ final class PacketMap {
             return V1CtsPublicSeen.builder(ps.publicSeen()).build();
         }
         if (action instanceof SessionAction.CreatePrivateRoom cpr) {
-            String reqId = (cpr.reqId() != null && !cpr.reqId().isEmpty())
+            String reqId = !cpr.reqId().isEmpty()
                     ? cpr.reqId()
                     : UUID.randomUUID().toString();
             V1CtsCreatePrivateRoom.Builder b = V1CtsCreatePrivateRoom.builder(cpr.type(), cpr.members(), reqId);

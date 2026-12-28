@@ -8,7 +8,4 @@
     <dimen name="voice_overlay_controls_margin_top">6dp</dimen>
     <dimen name="voice_overlay_initial_x">16dp</dimen>
     <dimen name="voice_overlay_initial_y">120dp</dimen>
-    <dimen name="voice_tile_height_large">210dp</dimen>
-    <dimen name="voice_tile_height_medium">168dp</dimen>
-    <dimen name="voice_tile_height_compact">136dp</dimen>
 </resources>

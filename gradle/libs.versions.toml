@@ -16,9 +16,13 @@ zxingEmbedded = "4.3.0"
 okhttp = "5.5.1"
 glide = "5.0.10"
 touchimageview = "3.6"
+carApp = "1.8.0"
 
 [libraries]
+androidx-car-app-automotive = { group = "androidx.car.app", name = "app-automotive", version.ref = "carApp" }
 touchimageview = { group = "com.github.MikeOrtiz", name = "TouchImageView", version.ref = "touchimageview" }
+androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "carApp" }
+androidx-car-app-projected = { group = "androidx.car.app", name = "app-projected", version.ref = "carApp" }
 androidsvg-aar = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvgAar" }
 androidx-emoji2-emojipicker = { module = "androidx.emoji2:emoji2-emojipicker", version.ref = "emoji2Emojipicker" }
 compiler = { module = "com.github.bumptech.glide:compiler", version.ref = "glide" }

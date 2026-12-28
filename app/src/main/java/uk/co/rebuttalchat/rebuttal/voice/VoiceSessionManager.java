@@ -602,20 +602,28 @@ public final class VoiceSessionManager {
 
     private static void setSpeakerphoneCompat(@NonNull AudioManager am, boolean on) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (on) {
-                for (AudioDeviceInfo device : am.getAvailableCommunicationDevices()) {
-                    if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
-                        am.setCommunicationDevice(device);
-                        return;
-                    }
-                }
-            } else {
+            if (!on) {
                 am.clearCommunicationDevice();
+                return;
+            }
+            AudioDeviceInfo builtinSpeaker = null;
+            for (AudioDeviceInfo device : am.getAvailableCommunicationDevices()) {
+                int type = device.getType();
+                if (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                    builtinSpeaker = device;
+                } else if (type != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE) {
+                    am.clearCommunicationDevice();
+                    return;
+                }
+            }
+            if (builtinSpeaker != null) {
+                am.setCommunicationDevice(builtinSpeaker);
             }
         } else {
             setLegacySpeakerphone(am, on);
         }
     }
+
 
     @SuppressWarnings("deprecation")
     private static void setLegacySpeakerphone(@NonNull AudioManager am, boolean on) {

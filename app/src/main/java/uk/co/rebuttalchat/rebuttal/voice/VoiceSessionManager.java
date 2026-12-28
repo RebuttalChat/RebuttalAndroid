@@ -641,13 +641,11 @@ public final class VoiceSessionManager {
     }
     private void syncPeersFromRoom(V1SharedRoom room) {
         Set<PeerId> currentRemotePeers = new HashSet<>();
-        if (room.peers() != null) {
-            for (PeerId pid : room.peers()) {
-                if (pid != null && !pid.equals(localPeerId)) {
-                    currentRemotePeers.add(pid);
-                    peerStates.computeIfAbsent(pid, PeerMediaState::new);
-                    ensurePeerConnection(pid);
-                }
+        for (PeerId pid : room.peers()) {
+            if (!pid.equals(localPeerId)) {
+                currentRemotePeers.add(pid);
+                peerStates.computeIfAbsent(pid, PeerMediaState::new);
+                ensurePeerConnection(pid);
             }
         }
         for (PeerId existing : new ArrayList<>(peerConnections.keySet())) {

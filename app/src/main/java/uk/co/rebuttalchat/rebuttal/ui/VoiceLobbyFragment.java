@@ -335,7 +335,7 @@ public final class VoiceLobbyFragment extends Fragment
                 false
         ));
         PeerId localPeerId = voiceManager.getLocalPeerId();
-        List<PeerId> peers = (room != null && room.peers() != null) ? room.peers() : List.of();
+        List<PeerId> peers = room != null ? room.peers() : List.of();
         for (PeerId peerId : peers) {
             if (peerId == null || peerId.equals(localPeerId)) {
                 continue;

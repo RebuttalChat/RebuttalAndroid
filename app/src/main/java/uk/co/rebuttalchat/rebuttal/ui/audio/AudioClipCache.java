@@ -105,7 +105,7 @@ public final class AudioClipCache {
                 SessionRepository.getInstance(appCtx).getProfileStore());
         Request req = new Request.Builder().url(url).build();
         try (Response resp = client.newCall(req).execute()) {
-            if (!resp.isSuccessful() || resp.body() == null) {
+            if (!resp.isSuccessful()) {
                 throw new IOException("HTTP " + resp.code());
             }
             File tmp = new File(dir, target.getName() + ".tmp");
@@ -144,7 +144,7 @@ public final class AudioClipCache {
                     break;
                 }
             }
-            if (audioTrack < 0 || format == null || mime == null) {
+            if (audioTrack < 0) {
                 return fallbackWaveformBars(barCount);
             }
             extractor.selectTrack(audioTrack);

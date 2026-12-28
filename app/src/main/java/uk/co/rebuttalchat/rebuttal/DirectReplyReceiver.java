@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 
+import androidx.annotation.Nullable;
 import androidx.core.app.RemoteInput;
 
 import java.util.List;
@@ -19,8 +20,8 @@ import uk.co.rebuttalchat.rebuttal.connect.SessionState;
 
 public final class DirectReplyReceiver extends BroadcastReceiver {
     @Override
-    public void onReceive(Context context, Intent intent) {
-        if (intent == null || !NotificationHelper.ACTION_DIRECT_REPLY.equals(intent.getAction())) {
+    public void onReceive(Context context, @Nullable Intent intent) {
+        if (context == null || intent == null || !NotificationHelper.ACTION_DIRECT_REPLY.equals(intent.getAction())) {
             return;
         }
         Bundle remoteInput = RemoteInput.getResultsFromIntent(intent);
@@ -46,7 +47,7 @@ public final class DirectReplyReceiver extends BroadcastReceiver {
             RoomId roomId = RoomId.of(UUID.fromString(ridStr));
             SessionRepository repo = SessionRepository.getInstance(context);
             SessionState state = repo.getSessionState(profileId);
-            if (state != null && !state.hasPerm("sendMessage")) {
+            if (!state.hasPerm("sendMessage")) {
                 return;
             }
 

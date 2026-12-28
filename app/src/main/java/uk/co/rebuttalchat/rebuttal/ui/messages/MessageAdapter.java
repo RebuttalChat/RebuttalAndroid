@@ -223,11 +223,6 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         messages.add(msg);
     }
 
-    @Nullable
-    public Long getOldestIdx() {
-        return messages.isEmpty() ? null : messages.get(0).ref().idx();
-    }
-
     public int findDisplayPositionForMessageIdx(long targetIdx) {
         for (int i = 0; i < displayItems.size(); i++) {
             if (displayItems.get(i) instanceof V1SharedMessageReal m && m.ref().idx() == targetIdx) {
@@ -318,7 +313,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         boolean isMine = myUserId != null && msg.userId() != null && myUserId.equals(msg.userId());
         String senderName = resolveSenderName(ctx, msg);
         String avatarUrl = resolveAvatarUrl(msg);
-        boolean isTagged = myUserId != null && msg.tags() != null && msg.tags().contains(myUserId);
+        boolean isTagged = myUserId != null && msg.tags().contains(myUserId);
         int baseBg = isTagged
                 ? MaterialColors.getColor(holder.itemView, com.google.android.material.R.attr.colorSecondaryContainer)
                 : Color.TRANSPARENT;
@@ -404,7 +399,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
             @NonNull LinearLayout audioContainer
     ) {
         String text = msg.text();
-        if (text != null && !text.isEmpty()) {
+        if (!text.isEmpty()) {
             tvText.setVisibility(View.VISIBLE);
             tvText.setText(MessageMarkupParser.parse(text));
         } else {
@@ -413,7 +408,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         gridAttachments.removeAllViews();
         audioContainer.removeAllViews();
         List<V1SharedUpload> atts = msg.attachment();
-        if (atts == null || atts.isEmpty()) {
+        if (atts.isEmpty()) {
             gridAttachments.setVisibility(View.GONE);
             audioContainer.setVisibility(View.GONE);
             return;
@@ -422,7 +417,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         float density = ctx.getResources().getDisplayMetrics().density;
         int visualValidCount = 0;
         for (V1SharedUpload att : atts) {
-            if (att.path() != null && !att.path().isEmpty() && !isAudioAttachment(att)) {
+            if (!att.path().isEmpty() && !isAudioAttachment(att)) {
                 visualValidCount++;
             }
         }
@@ -430,7 +425,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         int shownAudioCount = 0;
         for (int attIdx = 0; attIdx < atts.size(); attIdx++) {
             V1SharedUpload att = atts.get(attIdx);
-            if (att.path() == null || att.path().isEmpty()) {
+            if (att.path().isEmpty()) {
                 continue;
             }
             if (isAudioAttachment(att)) {
@@ -478,7 +473,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
     }
     private static boolean isAudioAttachment(@NonNull V1SharedUpload att) {
         String mime = att.mimeType();
-        return mime != null && mime.toLowerCase(Locale.US).startsWith("audio/");
+        return mime.toLowerCase(Locale.US).startsWith("audio/");
     }
     @NonNull
     private String resolveAssetUrl(@NonNull String raw) {
@@ -493,7 +488,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
     }
     @NonNull
     private String resolveSenderName(@NonNull Context ctx, @NonNull V1SharedMessageReal msg) {
-        if (msg.userName() != null && !msg.userName().isEmpty()) {
+        if (!msg.userName().isEmpty()) {
             return msg.userName();
         }
         if (msg.userId() != null && sessionState != null) {
@@ -521,7 +516,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
     @Nullable
     private String resolveAvatarUrl(@NonNull V1SharedMessageReal msg) {
         if (msg.userId() == null) {
-            return (msg.img() != null && !msg.img().isEmpty()) ? resolveAssetUrl(msg.img()) : null;
+            return !msg.img().isEmpty() ? resolveAssetUrl(msg.img()) : null;
         }
         return resolveUserAvatarUrl(msg.userId());
     }
@@ -600,7 +595,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         }
     }
     private void bindReactions(@NonNull Context ctx, @NonNull V1SharedMessageReal msg, @NonNull TextView tvReactions) {
-        Map<UserId, String> entries = (msg.reacts() != null) ? msg.reacts().entries() : Collections.emptyMap();
+        Map<UserId, String> entries = msg.reacts().entries();
         if (entries.isEmpty()) {
             tvReactions.setVisibility(View.GONE);
             tvReactions.setOnClickListener(null);
@@ -639,7 +634,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
     private void bindReplyQuotes(@NonNull Context ctx, @NonNull LinearLayout container, @NonNull V1SharedMessageReal msg) {
         container.removeAllViews();
         List<V1SharedMessageReference> replies = msg.reply();
-        if (replies == null || replies.isEmpty()) {
+        if (replies.isEmpty()) {
             container.setVisibility(View.GONE);
             return;
         }
@@ -705,7 +700,7 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
         tvTime.animate().cancel();
         long nowUptime = SystemClock.uptimeMillis();
         long remainingMs = timeOverlayExpiresAtMs - nowUptime;
-        long createdAt = msg.createdAt() != null ? msg.createdAt() : 0L;
+        long createdAt = msg.createdAt();
         if (timeOverlayMode == TimeOverlayMode.NONE || remainingMs <= 0L || createdAt <= 0L) {
             tvTime.setVisibility(View.GONE);
             tvTime.setAlpha(1f);
@@ -748,14 +743,14 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
     }
     private void openRoomImageGallery(@NonNull Context ctx, @NonNull V1SharedMessageReal tappedMsg, int tappedAttIdx) {
         List<V1SharedUpload> mAtts = tappedMsg.attachment();
-        if (mAtts == null || mAtts.isEmpty()) {
+        if (mAtts.isEmpty()) {
             return;
         }
         List<GalleryItem> items = new ArrayList<>();
         int initialIndex = 0;
         String senderName = resolveSenderName(ctx, tappedMsg);
         String senderAvatar = resolveAvatarUrl(tappedMsg);
-        long createdAtMs = tappedMsg.createdAt() != null ? tappedMsg.createdAt() : 0L;
+        long createdAtMs = tappedMsg.createdAt();
         for (int aIdx = 0; aIdx < mAtts.size(); aIdx++) {
             V1SharedUpload att = mAtts.get(aIdx);
             if (att.path().isEmpty()) {

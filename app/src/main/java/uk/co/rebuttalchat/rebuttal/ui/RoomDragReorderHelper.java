@@ -53,7 +53,7 @@ public final class RoomDragReorderHelper {
                         List<V1SharedRoom> reordered = targetAdapter.currentItems();
                         for (int i = 0; i < reordered.size(); i++) {
                             V1SharedRoom r = reordered.get(i);
-                            int currentPos = r.position() != null ? r.position() : 0;
+                            int currentPos = r.position();
                             if (currentPos != i) {
                                 repo.dispatch(new SessionAction.RenameRoom(pid, r.id(), r.name(), i));
                             }

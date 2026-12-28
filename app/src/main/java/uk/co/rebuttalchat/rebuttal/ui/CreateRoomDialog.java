@@ -44,7 +44,7 @@ public final class CreateRoomDialog {
                 : ctx.getString(R.string.room_name));
 
         List<UserId> selectedMemberIds = new ArrayList<>();
-        if (isPrivate && state != null) {
+        if (isPrivate) {
             List<V1SharedUser> candidates = new ArrayList<>();
             for (V1SharedUser u : state.users) {
                 if (!u.id().equals(state.myUserId)) {

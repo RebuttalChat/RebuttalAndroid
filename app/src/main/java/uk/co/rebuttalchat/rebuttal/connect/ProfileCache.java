@@ -600,7 +600,7 @@ public final class ProfileCache {
         List<V1SharedMessageReal> updated = new ArrayList<>(current.size());
         for (V1SharedMessageReal m : current) {
             if (m.ref().idx() == targetIdx) {
-                Map<UserId, String> prevEntries = (m.reacts() != null && m.reacts().entries() != null)
+                Map<UserId, String> prevEntries = m.reacts().entries() != null
                         ? m.reacts().entries()
                         : Collections.emptyMap();
                 Map<UserId, String> nextEntries = (reacts.entries() != null)

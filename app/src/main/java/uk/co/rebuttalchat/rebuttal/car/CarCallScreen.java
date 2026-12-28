@@ -115,7 +115,7 @@ public final class CarCallScreen extends Screen
                 .setNoItemsMessage(getCarContext().getString(R.string.connecting));
 
         PeerId localPeerId = voiceManager.getLocalPeerId();
-        List<PeerId> peers = (room != null && room.peers() != null) ? room.peers() : List.of();
+        List<PeerId> peers = room != null ? room.peers() : List.of();
         for (PeerId peerId : peers) {
             V1SharedUser user = state.findUserByPeer(peerId);
             String baseName = user != null ? user.name() : getCarContext().getString(R.string.peer);
@@ -128,7 +128,7 @@ public final class CarCallScreen extends Screen
                 isTalking = !isMuted;
             } else {
                 PeerMediaState pms = voiceManager.getPeerMediaState(peerId);
-                boolean serverOtherMuted = user != null && Boolean.TRUE.equals(user.suppress());
+                boolean serverOtherMuted = user != null && user.suppress();
                 isMuted = serverOtherMuted || (pms != null && !pms.audio);
                 isTalking = !isMuted && pms != null && pms.talking;
             }

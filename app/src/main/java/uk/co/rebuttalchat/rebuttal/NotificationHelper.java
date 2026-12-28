@@ -17,6 +17,7 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Looper;
+import android.provider.Settings;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -204,6 +205,34 @@ public final class NotificationHelper {
         channel.setDescription("Latest message and chat bubble for " + roomName);
         nm.createNotificationChannel(channel);
         return channelId;
+    }
+
+    public static void openRoomNotificationSettings(
+            @NonNull Context ctx,
+            @NonNull Profile profile,
+            @NonNull RoomId roomId,
+            @NonNull String roomName,
+            boolean isVoiceRoom
+    ) {
+        String channelId = isVoiceRoom
+                ? ensureVoiceRoomChannel(ctx, profile, roomId, roomName)
+                : ensureRoomLatestChannel(ctx, profile, roomId, roomName);
+
+        Intent intent = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName())
+                .putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            ctx.startActivity(intent);
+        } catch (Exception ignored) {
+            Intent fallback = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                ctx.startActivity(fallback);
+            } catch (Exception ignored2) {
+            }
+        }
     }
 
     public static String ensureRoomReactsChannel(

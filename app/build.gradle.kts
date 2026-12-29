@@ -23,13 +23,15 @@ android {
             isShrinkResources = false
         }
     }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures {
         viewBinding = true
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 }
 val protocolCompileOnly by configurations.creating
@@ -80,6 +82,8 @@ dependencies {
     implementation(libs.androidx.car.app.automotive)
     implementation(libs.jspecify)
     testImplementation(libs.junit)
+    testImplementation(libs.mockito.core)
+    testImplementation(libs.json)
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(libs.ext.junit)
     annotationProcessor(libs.compiler)

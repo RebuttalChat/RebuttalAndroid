@@ -145,9 +145,9 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
                 binding.rvPrivateRooms, privateRoomAdapter, repo, () -> activeProfile != null ? activeProfile.profileId : null);
 
         binding.btnAddRoom.setOnClickListener(v ->
-                CreateRoomDialog.show(this, repo, activeProfile.profileId, false, roomAdapter.getItemCount()));
+                CreateRoomDialog.show(this, repo, activeProfile.profileId, false, 100));
         binding.btnAddPrivateRoom.setOnClickListener(v ->
-                CreateRoomDialog.show(this, repo, activeProfile.profileId, true, 0));
+                CreateRoomDialog.show(this, repo, activeProfile.profileId, true, 1));
 
         /* User list */
         userAdapter = new UserListAdapter(user -> {
@@ -352,7 +352,13 @@ public class MainActivity extends BaseThemedActivity implements SessionEventList
             binding.btnAddPrivateRoom.setVisibility(canCreatePrivate ? View.VISIBLE : View.GONE);
             List<V1SharedRoom> publicRooms = new ArrayList<>();
             List<V1SharedRoom> privateRooms = new ArrayList<>();
-            privateRooms.addAll(state.rooms);
+            for (V1SharedRoom r : state.rooms) {
+                if (r.ownerOrNull() != null) {
+                    privateRooms.add(r);
+                } else {
+                    publicRooms.add(r);
+                }
+            }
             Comparator<V1SharedRoom> byPos =
                     Comparator.comparingInt(V1SharedRoom::position);
             publicRooms.sort(byPos);

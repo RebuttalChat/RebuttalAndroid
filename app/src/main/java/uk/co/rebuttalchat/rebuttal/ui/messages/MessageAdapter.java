@@ -26,6 +26,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
@@ -103,6 +104,75 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
     public MessageAdapter(@NonNull String serverAuthority, @NonNull ChatLayoutMode layoutMode) {
         this.serverAuthority = serverAuthority;
         this.layoutMode = layoutMode;
+        setHasStableIds(true);
+    }
+
+    @Override
+    public long getItemId(int position) {
+        Object item = displayItems.get(position);
+        if (item instanceof V1SharedMessageReal m) {
+            return m.ref().idx();
+        }
+        if (item instanceof SegmentGap gap) {
+            return -1_000_000_000L - gap.fromIdx();
+        }
+        if (item instanceof SeenStrip strip) {
+            return -2_000_000_000L - strip.afterIdx();
+        }
+        return RecyclerView.NO_ID;
+    }
+
+    private void applyDisplayItemsDiff() {
+        List<Object> oldItems = new ArrayList<>(displayItems);
+        rebuildDisplayItems();
+        List<Object> newItems = new ArrayList<>(displayItems);
+
+        DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override
+            public int getOldListSize() {
+                return oldItems.size();
+            }
+
+            @Override
+            public int getNewListSize() {
+                return newItems.size();
+            }
+
+            @Override
+            public boolean areItemsTheSame(int oldPos, int newPos) {
+                Object a = oldItems.get(oldPos);
+                Object b = newItems.get(newPos);
+                if (a instanceof V1SharedMessageReal ma && b instanceof V1SharedMessageReal mb) {
+                    return ma.ref().idx().equals(mb.ref().idx());
+                }
+                if (a instanceof SegmentGap ga && b instanceof SegmentGap gb) {
+                    return ga.fromIdx() == gb.fromIdx() && ga.toIdx() == gb.toIdx();
+                }
+                if (a instanceof SeenStrip sa && b instanceof SeenStrip sb) {
+                    return sa.afterIdx() == sb.afterIdx();
+                }
+                return false;
+            }
+
+            @Override
+            public boolean areContentsTheSame(int oldPos, int newPos) {
+                Object a = oldItems.get(oldPos);
+                Object b = newItems.get(newPos);
+                if (a instanceof V1SharedMessageReal ma && b instanceof V1SharedMessageReal mb) {
+                    return ma.equals(mb)
+                            && ma.ref().idx() != highlightedMessageIdx
+                            && timeOverlayMode == TimeOverlayMode.NONE;
+                }
+                if (a instanceof SegmentGap ga && b instanceof SegmentGap gb) {
+                    return ga.equals(gb);
+                }
+                if (a instanceof SeenStrip sa && b instanceof SeenStrip sb) {
+                    return sa.userIds().equals(sb.userIds());
+                }
+                return false;
+            }
+        });
+        diff.dispatchUpdatesTo(this);
     }
 
     public void highlightMessage(long messageIdx) {
@@ -139,12 +209,17 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
             @Nullable SessionState state,
             @NonNull ChatLayoutMode mode
     ) {
+        boolean layoutChanged = this.layoutMode != mode;
         this.roomId = roomId;
         this.myUserId = myUserId;
         this.sessionState = state;
         this.layoutMode = mode;
-        rebuildDisplayItems();
-        notifyDataSetChanged();
+        if (layoutChanged) {
+            rebuildDisplayItems();
+            notifyDataSetChanged();
+        } else {
+            applyDisplayItemsDiff();
+        }
     }
 
     public void mergeBatch(@NonNull List<V1SharedMessageReal> batch) {
@@ -152,15 +227,13 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
             updateMessageInternal(incoming);
         }
         messages.sort(Comparator.comparingLong(m -> m.ref().idx()));
-        rebuildDisplayItems();
-        notifyDataSetChanged();
+        applyDisplayItemsDiff();
     }
 
     public void updateMessage(@NonNull V1SharedMessageReal msg) {
         updateMessageInternal(msg);
         messages.sort(Comparator.comparingLong(m -> m.ref().idx()));
-        rebuildDisplayItems();
-        notifyDataSetChanged();
+        applyDisplayItemsDiff();
     }
 
     private void rebuildDisplayItems() {
@@ -406,10 +479,10 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
             tvText.setVisibility(View.GONE);
         }
         gridAttachments.removeAllViews();
-        audioContainer.removeAllViews();
         List<V1SharedUpload> atts = msg.attachment();
         if (atts.isEmpty()) {
             gridAttachments.setVisibility(View.GONE);
+            audioContainer.removeAllViews();
             audioContainer.setVisibility(View.GONE);
             return;
         }
@@ -429,7 +502,14 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
                 continue;
             }
             if (isAudioAttachment(att)) {
-                InlineAudioPlayerView player = new InlineAudioPlayerView(ctx);
+                InlineAudioPlayerView player;
+                boolean isNewView = shownAudioCount >= audioContainer.getChildCount()
+                        || !(audioContainer.getChildAt(shownAudioCount) instanceof InlineAudioPlayerView);
+                if (!isNewView) {
+                    player = (InlineAudioPlayerView) audioContainer.getChildAt(shownAudioCount);
+                } else {
+                    player = new InlineAudioPlayerView(ctx);
+                }
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -441,10 +521,13 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
                 player.setOnLongClickListener(msgLongClick);
                 Double duration = att.durationOrNull();
                 player.bind(resolveAssetUrl(att.path()), duration != null ? duration.intValue() : null);
-                audioContainer.addView(player);
+                if (isNewView) {
+                    audioContainer.addView(player, shownAudioCount);
+                }
                 shownAudioCount++;
                 continue;
             }
+
             final int tappedAttIdx = attIdx;
             String thumbnail = att.thumbnailOrNull();
             String previewPath = (thumbnail != null && !thumbnail.isEmpty())
@@ -468,6 +551,10 @@ public final class MessageAdapter extends RecyclerView.Adapter<RecyclerView.View
             gridAttachments.addView(ab.getRoot());
             shownVisualCount++;
         }
+        while (audioContainer.getChildCount() > shownAudioCount) {
+            audioContainer.removeViewAt(audioContainer.getChildCount() - 1);
+        }
+
         gridAttachments.setVisibility(shownVisualCount > 0 ? View.VISIBLE : View.GONE);
         audioContainer.setVisibility(shownAudioCount > 0 ? View.VISIBLE : View.GONE);
     }

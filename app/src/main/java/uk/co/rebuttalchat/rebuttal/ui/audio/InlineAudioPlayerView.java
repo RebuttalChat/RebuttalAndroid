@@ -29,6 +29,9 @@ public final class InlineAudioPlayerView extends LinearLayout {
     private static InlineAudioPlayerView currentlyPlayingView = null;
     @Nullable
     private static MediaPlayer sharedPlayer = null;
+    @NonNull
+    private static String playingUrl = "";
+    private static int sharedSpeedIndex = 0;
 
     private final ViewInlineAudioPlayerBinding binding;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
@@ -99,7 +102,8 @@ public final class InlineAudioPlayerView extends LinearLayout {
     public void bind(@NonNull String url, @Nullable Integer durationSeconds) {
         if (!this.audioUrl.equals(url)) {
             if (currentlyPlayingView == this) {
-                stopSharedPlayback();
+                currentlyPlayingView = null;
+                uiHandler.removeCallbacks(progressTick);
             }
             this.audioUrl = url;
             this.knownDurationSec = durationSeconds;
@@ -113,6 +117,32 @@ public final class InlineAudioPlayerView extends LinearLayout {
             this.knownDurationSec = durationSeconds;
             if (this.durationMs <= 0 && durationSeconds != null && durationSeconds > 0) {
                 this.durationMs = durationSeconds * 1000;
+            }
+        }
+
+        if (!url.isEmpty() && url.equals(playingUrl)) {
+            currentlyPlayingView = this;
+            this.speedIndex = sharedSpeedIndex;
+            binding.btnAudioSpeed.setText(SPEED_LABELS[this.speedIndex]);
+            MediaPlayer mp = sharedPlayer;
+            if (mp != null) {
+                try {
+                    int d = mp.getDuration();
+                    if (d > 0) {
+                        this.durationMs = d;
+                    }
+                    this.positionMs = mp.getCurrentPosition();
+                    this.isPlaying = mp.isPlaying();
+                } catch (IllegalStateException ignored) {
+                    this.isPlaying = false;
+                }
+            } else {
+                this.isPlaying = true;
+            }
+            binding.btnAudioPlay.setIconResource(this.isPlaying ? R.drawable.ic_audio_pause : R.drawable.ic_audio_play);
+            uiHandler.removeCallbacks(progressTick);
+            if (this.isPlaying && mp != null) {
+                uiHandler.post(progressTick);
             }
         }
 
@@ -136,7 +166,7 @@ public final class InlineAudioPlayerView extends LinearLayout {
     protected void onDetachedFromWindow() {
         uiHandler.removeCallbacks(progressTick);
         if (currentlyPlayingView == this) {
-            stopSharedPlayback();
+            currentlyPlayingView = null;
         }
         super.onDetachedFromWindow();
     }
@@ -166,6 +196,8 @@ public final class InlineAudioPlayerView extends LinearLayout {
 
         stopSharedPlayback();
         currentlyPlayingView = this;
+        playingUrl = this.audioUrl;
+        sharedSpeedIndex = this.speedIndex;
 
         final String targetUrl = this.audioUrl;
         final int startSeekMs = this.positionMs;
@@ -174,7 +206,7 @@ public final class InlineAudioPlayerView extends LinearLayout {
                 targetUrl,
                 localFile -> uiHandler.post(() -> startPreparedPlayback(targetUrl, localFile, startSeekMs)),
                 () -> uiHandler.post(() -> {
-                    if (currentlyPlayingView == this) {
+                    if (targetUrl.equals(playingUrl)) {
                         stopSharedPlayback();
                     }
                 })
@@ -182,39 +214,50 @@ public final class InlineAudioPlayerView extends LinearLayout {
     }
 
     private void startPreparedPlayback(@NonNull String targetUrl, @NonNull File localFile, int startSeekMs) {
-        if (currentlyPlayingView != this || !targetUrl.equals(this.audioUrl)) {
+        if (!targetUrl.equals(playingUrl)) {
             return;
         }
         try {
             MediaPlayer mp = new MediaPlayer();
             mp.setDataSource(getContext().getApplicationContext(), Uri.fromFile(localFile));
             mp.setOnPreparedListener(prepared -> {
-                if (currentlyPlayingView != this) {
+                if (!targetUrl.equals(playingUrl)) {
                     prepared.release();
                     return;
                 }
                 sharedPlayer = prepared;
                 int d = prepared.getDuration();
                 if (d > 0) {
-                    durationMs = d;
+                    InlineAudioPlayerView active = currentlyPlayingView;
+                    if (active != null && targetUrl.equals(active.audioUrl)) {
+                        active.durationMs = d;
+                    }
                 }
-                if (startSeekMs > 0 && startSeekMs < durationMs) {
+                if (startSeekMs > 0 && d > 0 && startSeekMs < d) {
                     prepared.seekTo(startSeekMs);
                 }
-                applyPlaybackSpeed(prepared, SPEEDS[speedIndex]);
+                applyPlaybackSpeed(prepared, SPEEDS[sharedSpeedIndex]);
                 prepared.start();
-                isPlaying = true;
-                binding.btnAudioPlay.setIconResource(R.drawable.ic_audio_pause);
-                updateTimeAndWaveform();
-                uiHandler.removeCallbacks(progressTick);
-                uiHandler.post(progressTick);
+
+                InlineAudioPlayerView active = currentlyPlayingView;
+                if (active != null && targetUrl.equals(active.audioUrl)) {
+                    active.isPlaying = true;
+                    active.binding.btnAudioPlay.setIconResource(R.drawable.ic_audio_pause);
+                    active.updateTimeAndWaveform();
+                    active.uiHandler.removeCallbacks(active.progressTick);
+                    active.uiHandler.post(active.progressTick);
+                }
             });
             mp.setOnCompletionListener(completed -> {
-                isPlaying = false;
-                positionMs = 0;
-                binding.btnAudioPlay.setIconResource(R.drawable.ic_audio_play);
-                uiHandler.removeCallbacks(progressTick);
-                updateTimeAndWaveform();
+                InlineAudioPlayerView active = currentlyPlayingView;
+                playingUrl = "";
+                if (active != null && targetUrl.equals(active.audioUrl)) {
+                    active.isPlaying = false;
+                    active.positionMs = 0;
+                    active.binding.btnAudioPlay.setIconResource(R.drawable.ic_audio_play);
+                    active.uiHandler.removeCallbacks(active.progressTick);
+                    active.updateTimeAndWaveform();
+                }
             });
             mp.setOnErrorListener((player, what, extra) -> {
                 stopSharedPlayback();
@@ -225,15 +268,14 @@ public final class InlineAudioPlayerView extends LinearLayout {
             stopSharedPlayback();
         }
     }
-
     private void cycleSpeed() {
         speedIndex = (speedIndex + 1) % SPEEDS.length;
+        sharedSpeedIndex = speedIndex;
         binding.btnAudioSpeed.setText(SPEED_LABELS[speedIndex]);
         if (currentlyPlayingView == this && sharedPlayer != null) {
             applyPlaybackSpeed(sharedPlayer, SPEEDS[speedIndex]);
         }
     }
-
     private static void applyPlaybackSpeed(@NonNull MediaPlayer mp, float speed) {
         try {
             PlaybackParams params = mp.getPlaybackParams();
@@ -241,8 +283,8 @@ public final class InlineAudioPlayerView extends LinearLayout {
             mp.setPlaybackParams(params);
         } catch (Exception ignored) {}
     }
-
     private static void stopSharedPlayback() {
+        playingUrl = "";
         InlineAudioPlayerView prev = currentlyPlayingView;
         currentlyPlayingView = null;
         if (prev != null) {
